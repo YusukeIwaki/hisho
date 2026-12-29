@@ -1,27 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>hisho</title>
+  <!-- Transparent on purpose: GitHub draws the logo inset in a round badge
+       filled with the badge background colour (#7FA3C7). -->
   <defs>
     <mask id="crescent">
       <rect width="512" height="512" fill="#fff"/>
-      <circle cx="134" cy="100" r="41" fill="#000"/>
+      <circle cx="146" cy="86" r="38" fill="#000"/>
     </mask>
   </defs>
-
-  <!-- evening sky -->
-  <rect width="512" height="512" fill="#7FA3C7"/>
-
+  <g transform="translate(256 256) scale(1.2) translate(-243 -265)">
   <!-- moon -->
-  <circle cx="110" cy="118" r="50" fill="#F5F1E8" mask="url(#crescent)"/>
+  <circle cx="120" cy="106" r="46" fill="#F5F1E8" mask="url(#crescent)"/>
 
-  <g transform="translate(272 560) scale(1.15) translate(-256 -512)">
   <!-- hair: bun and back of the head -->
   <circle cx="338" cy="112" r="44" fill="#6B4226"/>
   <circle cx="258" cy="206" r="112" fill="#6B4226"/>
 
   <!-- neck, dark jacket, white shirt with an open collar -->
   <rect x="232" y="296" width="52" height="70" fill="#F5F1E8"/>
-  <path d="M104 512V448C104 384 172 348 258 348s154 36 154 100v64z" fill="#1F2A44"/>
-  <path d="M216 350l42 112 42-112z" fill="#F5F1E8"/>
+  <path d="M104 446C104 384 172 348 258 348s154 36 154 98a24 24 0 0 1-24 24H128a24 24 0 0 1-24-24z" fill="#1F2A44"/>
+  <path d="M216 350l42 96 42-96z" fill="#F5F1E8"/>
   <path d="M228 344l-44 30 54 30zM288 344l44 30-54 30z" fill="#F5F1E8"/>
   <path d="M229 350l16 50M287 350l-16 50" fill="none" stroke="#1F2A44" stroke-width="5" stroke-linecap="round"/>
 
@@ -37,6 +35,5 @@
     <path d="M188 236l8 7q22-12 42 3M326 236l-8 7q-22-12-42 3" stroke-width="8"/>
     <path d="M242 294q15 8 30 0" stroke-width="7"/>
   </g>
-
   </g>
 </svg>
