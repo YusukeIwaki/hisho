@@ -1,0 +1,121 @@
+import { briefingFor } from "./briefing.ts";
+import { VERDICTS, type Config, type VerdictName } from "./config.ts";
+import { Dossier } from "./dossier.ts";
+import { Gate } from "./gate.ts";
+import type { GitHub } from "./github.ts";
+import { Item } from "./item.ts";
+import { MARKER_PATTERN } from "./marker.ts";
+import { Reply, type Plan } from "./reply.ts";
+
+/** The part of the GitHub App that the desk relies on. */
+export interface Installations {
+  botLogin(): Promise<string>;
+  repositories(): Promise<{ repo: string; github: GitHub }[]>;
+  forRepo(repo: string): Promise<GitHub>;
+}
+
+export interface Submission {
+  repo: string;
+  number: number;
+  ticket: string;
+  verdict: VerdictName;
+  reason: string;
+  messageToAuthor: string;
+  noteForMaintainer: string;
+}
+
+/** A request that cannot be carried out, with a reason the agent can act on. */
+export class Refusal extends Error {}
+
+const REPO_NAME = /^[\w.-]+\/[\w.-]+$/;
+const TICKET_LIFETIME_MS = 6 * 3_600_000;
+
+/** What the three MCP tools do. No AI in here: it finds work, describes it, and applies a verdict within fixed limits. */
+export class Desk {
+  constructor(private readonly config: Config, private readonly app: Installations) {}
+
+  /** Open issues and pull requests that need a first-pass check now. */
+  async pending(): Promise<string> {
+    const gate = new Gate(this.config, await this.app.botLogin());
+    const since = new Date(Date.now() - this.config.lookbackDays * 86_400_000).toISOString();
+    const waiting: string[] = [];
+
+    for (const { repo, github } of await this.app.repositories()) {
+      for (const issue of await github.list(`/repos/${repo}/issues`, { state: "open", since, sort: "updated" })) {
+        if (gate.standBackReasonFromIssue(new Item(repo, issue))) continue;
+
+        const item = await Item.fetch(github, repo, issue);
+        const decision = gate.decide(item);
+        if (decision.check) waiting.push(`- ${repo} #${item.number} (${item.kind} by ${item.author}): ${item.title} [${decision.reason}]`);
+      }
+    }
+
+    if (!waiting.length) return "Nothing needs a first-pass check.";
+    const shown = waiting.slice(0, this.config.maxItemsPerRun);
+    const rest = waiting.length - shown.length;
+    return [
+      `${shown.length} item(s) need a first-pass check. Call get_item for each.`,
+      ...shown,
+      ...(rest > 0 ? [`${rest} more will be listed after these are done.`] : []),
+    ].join("\n");
+  }
+
+  /** Instructions, policy and everything known about one item. */
+  async open(repo: string, number: number): Promise<string> {
+    const { github, item, gate, botLogin } = await this.load(repo, number);
+    const ticket = new Date().toISOString();
+    const decision = gate.decide(item);
+    if (!decision.check) throw new Refusal(`${item.ref} does not need a check: ${decision.reason}.`);
+
+    const dossier = await new Dossier(github, this.config, botLogin).build(item, decision.previous);
+    return briefingFor(this.config, item, dossier, ticket);
+  }
+
+  /** Applies a verdict: labels, assignment and at most one comment, all under hisho's name. */
+  async submit(submission: Submission): Promise<string> {
+    if (!VERDICTS.includes(submission.verdict)) throw new Refusal(`verdict must be one of ${VERDICTS.join(", ")}.`);
+    const checkedAt = new Date(submission.ticket);
+    const age = Date.now() - checkedAt.getTime();
+    if (Number.isNaN(age) || age < 0 || age > TICKET_LIFETIME_MS) {
+      throw new Refusal("The ticket is missing or too old. Call get_item again and decide from what it returns.");
+    }
+    const text = submission.verdict === "ready" ? submission.noteForMaintainer : submission.messageToAuthor;
+    if (!text.trim()) {
+      throw new Refusal(submission.verdict === "ready" ? "note_for_maintainer is required for ready." : "message_to_author is required for this verdict.");
+    }
+
+    const { github, item, gate } = await this.load(submission.repo, submission.number);
+    const decision = gate.decide(item);
+    if (!decision.check) throw new Refusal(`Nothing was done: ${item.ref} no longer needs a check (${decision.reason}).`);
+
+    const reply = new Reply(this.config);
+    const plan = reply.plan(item, submission, decision.previous, checkedAt);
+    if (!this.config.dryRun) await reply.carryOut(github, item, plan);
+    console.log(`${item.ref}: ${plan.verdict}${this.config.dryRun ? " (dry run)" : ""} - ${submission.reason}`);
+    return describe(item, plan, this.config.dryRun);
+  }
+
+  private async load(repo: string, number: number) {
+    if (!REPO_NAME.test(repo)) throw new Refusal("repo must look like owner/name.");
+    const github = await this.app.forRepo(repo);
+    const issue = await github.get(`/repos/${repo}/issues/${number}`);
+    if (issue.state !== "open") throw new Refusal(`${repo}#${number} is closed.`);
+
+    const botLogin = await this.app.botLogin();
+    return { github, botLogin, gate: new Gate(this.config, botLogin), item: await Item.fetch(github, repo, issue) };
+  }
+}
+
+function describe(item: Item, plan: Plan, dryRun: boolean): string {
+  const steps = [
+    ...(plan.assignees.length ? [`assigned ${plan.assignees.join(", ")}`] : []),
+    ...(plan.labelsToAdd.length ? [`added label "${plan.labelsToAdd.join('", "')}"`] : []),
+    ...(plan.labelsToRemove.length ? [`removed label "${plan.labelsToRemove.join('", "')}"`] : []),
+    plan.comment ? "posted the comment below" : "posted no comment (the limit for this item is reached)",
+  ];
+  const heading = dryRun
+    ? `Dry run: nothing was written. With dry_run off, hisho would have done this on ${item.ref}:`
+    : `Done on ${item.ref}:`;
+  const comment = plan.comment ? `\n\n${plan.comment.replace(MARKER_PATTERN, "").trim()}` : "";
+  return `${heading} ${steps.join("; ")}.${comment}`;
+}

@@ -1,0 +1,37 @@
+# hisho の設定。ここと AI_POLICY.md / policies/*.md を書き換えて main に push すると、再デプロイ後から挙動が変わります。
+
+# 最終的に判断する人。MCP に接続できるのもこの GitHub アカウントだけです。
+# hisho はこの人の発言・レビュー・アサインがある Issue/PR には一切触れません。
+maintainer: YusukeIwaki
+
+# true の間は GitHub に何も書き込みません。
+# submit_result は「こうするつもり」という内容を返すだけになるので、Codex の実行結果で確認できます。
+dry_run: true
+
+# 見る価値ありと判断したときの知らせ方: assign / mention / both
+notify: assign
+
+# hisho が投稿者に向けて書くコメントの上限（1つの Issue/PR あたり）。超えたら黙ります。
+max_author_comments: 2
+
+# 直近この日数のうちに動きのあった open な Issue/PR だけを見ます。
+lookback_days: 7
+
+# list_pending が一度に返す件数の上限（大量投稿されたときの歯止め）。
+max_items_per_run: 10
+
+# 一次確認を省く投稿者（メンテナー本人、コラボレーター、bot は書かなくても省かれます）。
+trusted_authors: []
+
+labels:
+  ready: "hisho: ready"
+  needs_author: "hisho: waiting for author"
+  out_of_policy: "hisho: outside policy"
+  skip: "hisho: skip"   # 手で付けると hisho はその Issue/PR を無視します
+
+policy_url: https://github.com/YusukeIwaki/hisho/blob/main/AI_POLICY.md
+
+# MCP クライアントとして接続を許すリダイレクト先のホスト。ここにないホストからの接続登録は拒否します。
+# 拒否したホスト名はサーバーのログに出るので、Codex 側のホストが違っていたらここに足してください。
+oauth_redirect_hosts:
+  - chatgpt.com
