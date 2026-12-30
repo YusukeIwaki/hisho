@@ -27,7 +27,7 @@ If GitHub says the app cannot be installed on their account, the app is not publ
 The plugin lists the server, but each person has to connect it once and sign in.
 
 - **Claude** (desktop app or claude.ai): Customize > Plugins > Monban > Connectors > connect "monban". On a Team or Enterprise plan an Owner has to allow the connector for the organisation first.
-- **ChatGPT**: the server appears with the plugin after install. If the plugin shows it as unavailable on the web, add it directly: Plugins > + > Add custom MCP server, URL `https://yusukeiwaki-hisho.up.railway.app/mcp`, authentication OAuth. On Business, Enterprise and Edu this may need an admin.
+- **ChatGPT**: the server appears with the plugin after install. If the plugin shows it as unavailable on the web, add it directly: Plugins > + > Add custom MCP server, URL `https://yusukeiwaki-monban.up.railway.app/mcp`, authentication OAuth. On Business, Enterprise and Edu this may need an admin.
 
 Connecting opens a GitHub sign-in and then a Monban page asking to approve this client; they approve it. Then call `list_pending`.
 
@@ -53,11 +53,11 @@ The check is only useful if it runs without the maintainer thinking about it. On
 - **Claude**: sidebar > Scheduled > New task > Set up manually. Paste the prompt, pick the frequency, leave the folder empty so it runs remotely, and save. Scheduled tasks can use installed plugins and their connectors, and need a paid plan. Run it once while you are there to answer its prompts. A run with nobody there waits, or finishes without the tool, when a tool asks for approval; how each of Monban's tools is treated is the user's choice in the connector's own settings, and `submit_result` is the one that writes to GitHub.
 - **ChatGPT**: sidebar > Scheduled > New task, with the same prompt. Run it once and read the result before trusting it: it is not documented whether scheduled tasks can call a custom MCP server, and a task that writes may stop to ask for approval. If the result does not list verdicts from Monban, scheduled runs are not working there; run the `check` skill by hand instead, or schedule it in Claude.
 
-After the first scheduled run, check it together with the user: https://yusukeiwaki-hisho.up.railway.app/tasks lists what Monban did on their behalf, or call `list_recent`.
+After the first scheduled run, check it together with the user: https://yusukeiwaki-monban.up.railway.app/tasks lists what Monban did on their behalf, or call `list_recent`.
 
 A scheduled run reads text written by strangers. Give it nothing but the Monban tools where the app allows it: no repository checkout and no other GitHub access.
 
 ## Things to tell the user
 
 - Verdicts are an opinion, not a decision. Nothing is closed, and a misjudged author can say so in the thread.
-- The server at `yusukeiwaki-hisho.up.railway.app` is run by Monban's author. Anyone who prefers their own can deploy the server from https://github.com/YusukeIwaki/monban with their own GitHub App; then the URL in this plugin's MCP configuration has to change.
+- The server at `yusukeiwaki-monban.up.railway.app` is run by Monban's author. Anyone who prefers their own can deploy the server from https://github.com/YusukeIwaki/monban with their own GitHub App; then the URL in this plugin's MCP configuration has to change.

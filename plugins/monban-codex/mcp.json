@@ -3,14 +3,14 @@
   "mcpServers": {
     "monban": {
       "type": "streamable-http",
-      "url": "https://yusukeiwaki-hisho.up.railway.app/mcp",
+      "url": "https://yusukeiwaki-monban.up.railway.app/mcp",
       "extensions": {
         "com.openai": {
           "auth": {
             "type": "oauth",
-            "authorizationUrl": "https://yusukeiwaki-hisho.up.railway.app/oauth/authorize",
-            "tokenUrl": "https://yusukeiwaki-hisho.up.railway.app/oauth/token",
-            "registrationUrl": "https://yusukeiwaki-hisho.up.railway.app/oauth/register",
+            "authorizationUrl": "https://yusukeiwaki-monban.up.railway.app/oauth/authorize",
+            "tokenUrl": "https://yusukeiwaki-monban.up.railway.app/oauth/token",
+            "registrationUrl": "https://yusukeiwaki-monban.up.railway.app/oauth/register",
             "client": {
               "mode": "dcr"
             }
