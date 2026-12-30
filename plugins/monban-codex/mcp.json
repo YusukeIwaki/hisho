@@ -3,20 +3,7 @@
   "mcpServers": {
     "monban": {
       "type": "streamable-http",
-      "url": "https://monban.up.railway.app/mcp",
-      "extensions": {
-        "com.openai": {
-          "auth": {
-            "type": "oauth",
-            "authorizationUrl": "https://monban.up.railway.app/oauth/authorize",
-            "tokenUrl": "https://monban.up.railway.app/oauth/token",
-            "registrationUrl": "https://monban.up.railway.app/oauth/register",
-            "client": {
-              "mode": "dcr"
-            }
-          }
-        }
-      }
+      "url": "https://monban.up.railway.app/mcp"
     }
   }
 }

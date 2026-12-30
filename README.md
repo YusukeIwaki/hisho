@@ -36,9 +36,9 @@ Choose **Only select repositories** and select public repositories only. Monban 
 
 **Claude** (desktop app or claude.ai): Customize > Plugins > Add > Add marketplace, enter `YusukeIwaki/monban`, then add the Monban plugin and connect "monban" under its Connectors.
 
-**ChatGPT**: Plugins > Add ZIP file, with `dist/monban-chatgpt.zip`, made by `scripts/plugin-zip.sh`. A workspace admin can instead import this repository as a marketplace from the Admin Console (Plugins > Add > Import marketplace).
+**ChatGPT**: Plugins > Add ZIP file, with `dist/monban-chatgpt.zip`, made by `scripts/plugin-zip.sh`.
 
-The Claude plugin is `plugins/monban` and the ChatGPT one is `plugins/monban-codex`; they are kept apart because each directory refuses the manifests of the other. They also install in Claude Code (`/plugin marketplace add YusukeIwaki/monban`) and Codex (`codex plugin marketplace add YusukeIwaki/monban`).
+The Claude plugin is `plugins/monban` and the ChatGPT one is `plugins/monban-codex`; they are kept apart because each directory refuses the manifests of the other. The Claude one also installs in Claude Code (`/plugin marketplace add YusukeIwaki/monban`).
 
 Then ask it to set up Monban. The plugin has three skills: `setup`, `write-rules` and `check`.
 
