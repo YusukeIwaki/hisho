@@ -36,7 +36,7 @@ Installing the GitHub App does not start anything. You also connect the MCP serv
 
 **Claude** (desktop app or claude.ai): Customize > Plugins > Add > Add marketplace, enter `YusukeIwaki/hisho`, then add the Hisho plugin and connect "hisho" under its Connectors.
 
-**ChatGPT**: Plugins > Add ZIP file, with the zip made by `scripts/plugin-zip.sh`. A workspace admin can instead import this repository as a marketplace from the Admin Console (Plugins > Add > Import marketplace).
+**ChatGPT**: Plugins > Add ZIP file, with `dist/hisho-chatgpt.zip`, made by `scripts/plugin-zip.sh`. A workspace admin can instead import this repository as a marketplace from the Admin Console (Plugins > Add > Import marketplace).
 
 The same plugin also installs in Claude Code (`/plugin marketplace add YusukeIwaki/hisho`) and Codex (`codex plugin marketplace add YusukeIwaki/hisho`).
 

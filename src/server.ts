@@ -71,10 +71,11 @@ function mcpServer(desk: Desk, user: string): McpServer {
 }
 
 /** The whole HTTP surface: health check, OAuth, and the MCP endpoint behind it. */
-export function createHandler(auth: Auth, desk: Desk): (request: Request) => Promise<Response> {
+export function createHandler(auth: Auth, desk: Desk, challenge: string | null = null): (request: Request) => Promise<Response> {
   return async (request) => {
     const url = new URL(request.url);
     if (url.pathname === "/healthz") return new Response("ok");
+    if (url.pathname === "/.well-known/openai-apps-challenge" && challenge) return new Response(challenge);
     const fixed = request.method === "GET" ? staticPage(url.pathname) : null;
     if (fixed) return fixed;
 
@@ -144,7 +145,7 @@ if (import.meta.main) {
     ? new ClickHouseAuditLog(clickhouseUrl, process.env.HISHO_CLICKHOUSE_USER ?? "default", process.env.HISHO_CLICKHOUSE_PASSWORD ?? "")
     : new MemoryAuditLog();
   if (!clickhouseUrl) console.warn("HISHO_CLICKHOUSE_URL is not set: the audit log is kept in memory and lost on restart.");
-  const handler = createHandler(auth, new Desk(config, app, audit));
+  const handler = createHandler(auth, new Desk(config, app, audit), config.openaiAppsChallenge);
 
   const server = Bun.serve({
     port: Number(process.env.PORT ?? 3000),

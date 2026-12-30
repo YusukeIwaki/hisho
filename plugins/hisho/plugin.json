@@ -22,7 +22,7 @@
     "com.openai": {
       "interface": {
         "displayName": "Hisho",
-        "shortDescription": "A first reader for your issues and PRs",
+        "shortDescription": "Reads issues and PRs first",
         "longDescription": "Hisho reads new issues and pull requests on the open source repositories you maintain before you do, and tells apart the ones worth your time. It hands a good one to you, asks the author one short question when something is missing, and says so when a submission is plainly outside the policy. It never merges, closes or reviews code, and every comment says it is an AI and not the maintainer. Install the HishoApp GitHub App on your repositories and connect your GitHub account before use.",
         "developerName": "Yusuke Iwaki",
         "category": "Productivity",
