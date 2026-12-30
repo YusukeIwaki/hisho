@@ -81,7 +81,17 @@ export class Dossier {
     for (const number of numbers) {
       try {
         const linked = await this.github.get(`/repos/${item.repo}/issues/${number}`);
-        sections.push(section("linked_issue", `#${number} "${linked.title}" opened by ${linked.user?.login} on ${linked.created_at}\n\n${linked.body ?? ""}`));
+        // The talk on the issue matters as much as its text: it is where a maintainer says a change is wanted.
+        const comments: any[] = await this.github.list(`/repos/${item.repo}/issues/${number}/comments`, {}, undefined, 1);
+        const talk = comments
+          .filter((comment) => comment.user?.type !== "Bot")
+          .slice(0, 30)
+          .map((comment) => `[${comment.user?.login}, ${comment.author_association}, ${comment.created_at}]\n${(comment.body ?? "").slice(0, 2000)}`);
+        sections.push(section("linked_issue", [
+          `#${number} "${linked.title}" opened by ${linked.user?.login} on ${linked.created_at}`,
+          (linked.body ?? "").slice(0, 8000),
+          ...(talk.length ? ["Comments on that issue:", ...talk] : []),
+        ].join("\n\n")));
       } catch (error) {
         if (!(error instanceof GitHubError)) throw error;
       }
