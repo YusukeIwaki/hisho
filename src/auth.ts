@@ -38,8 +38,9 @@ const digest = (text: string) => createHash("sha256").update(text).digest("base6
 
 /**
  * The OAuth side of the MCP server. Any MCP client may start the flow, but a
- * token is only ever issued after the maintainer has signed in with GitHub and
- * pressed the approve button for that client.
+ * token is only ever issued after a person has signed in with GitHub and
+ * pressed the approve button for that client. The token says who they are and
+ * nothing more: what they may see and do is decided per repository, by the desk.
  *
  * Nothing is stored: registrations, codes and tokens are all signed values.
  * Changing the signing secret revokes every one of them at once.
@@ -54,7 +55,7 @@ export class Auth {
   /** The login behind a bearer token, or null when the token is not acceptable. */
   loginFor(token: string | null): string | null {
     const access = this.signer.verify<{ sub: string }>("access", token);
-    return access && this.config.isMaintainer(access.sub) ? access.sub : null;
+    return access?.sub ?? null;
   }
 
   get resourceUrl(): string { return `${this.options.publicUrl}/mcp`; }
@@ -154,7 +155,7 @@ export class Auth {
     }), 302);
   }
 
-  /** Back from GitHub. Only the maintainer gets any further, and then only to a page that asks. */
+  /** Back from GitHub, knowing who signed in. They get a page that asks, and nothing else yet. */
   private async githubCallback(url: URL): Promise<Response> {
     const pending = this.signer.verify<Record<string, any>>("pending", url.searchParams.get("state"));
     const code = url.searchParams.get("code");
@@ -167,23 +168,19 @@ export class Auth {
       console.warn(`GitHub sign-in failed: ${error}`);
       return page("Sign-in failed", "<p>GitHub did not confirm who you are. Start again from the app you were connecting.</p>", 502);
     }
-    if (!this.config.isMaintainer(login)) {
-      console.warn(`OAuth sign-in refused for GitHub user ${login}`);
-      return page("Not allowed", `<p>Only ${escapeHtml(this.config.maintainer)} can connect to this server.</p>`, 403);
-    }
 
     const { kind: _kind, exp: _exp, ...request } = pending;
     const consent = this.signer.sign("consent", { ...request, sub: login }, 300);
     const host = new URL(pending.redirect_uri).host;
     return page("Connect to hisho?", `
       <p>Signed in as <strong>${escapeHtml(login)}</strong>.</p>
-      <p><strong>${escapeHtml(pending.name)}</strong> is asking to act as hisho: to read pending issues and pull requests and to post hisho's comments, labels and assignments.</p>
+      <p><strong>${escapeHtml(pending.name)}</strong> is asking to act as hisho on the repositories you maintain: to read pending issues and pull requests there and to post hisho's comments, labels and assignments.</p>
       <p>After you approve, you will be sent to <strong>${escapeHtml(host)}</strong>. If you did not start this from that app just now, close this page.</p>
       <form method="post" action="/oauth/approve"><input type="hidden" name="consent" value="${escapeHtml(consent)}">
       <button style="font-size:1rem;padding:.5rem 1.25rem">Approve</button></form>`);
   }
 
-  /** The maintainer pressed the button. The client gets its one-time code. */
+  /** They pressed the button. The client gets its one-time code. */
   private async approve(request: Request): Promise<Response> {
     const consent = this.signer.verify<Record<string, any>>("consent", (await request.formData().catch(() => null))?.get("consent")?.toString());
     if (!consent) return page("Approval expired", "<p>Start again from the app you were connecting.</p>", 400);
@@ -214,7 +211,6 @@ export class Auth {
   }
 
   private issue(login: string): Response {
-    if (!this.config.isMaintainer(login)) return oauthError("invalid_grant", "This account may not connect.");
     return json({
       access_token: this.signer.sign("access", { sub: login }, ACCESS_LIFETIME),
       token_type: "Bearer",

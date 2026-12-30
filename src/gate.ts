@@ -1,5 +1,5 @@
 import type { Config } from "./config.ts";
-import type { Item } from "./item.ts";
+import { isTrusted, type Item } from "./item.ts";
 import { Marker } from "./marker.ts";
 
 export interface Decision {
@@ -18,7 +18,7 @@ export class Gate {
 
     const previous = Marker.latest(item.comments, this.botLogin);
     if (!previous) return { check: true, reason: "not checked yet", previous: null };
-    if (previous.verdict === "ready") return { check: false, reason: "already handed to the maintainer", previous };
+    if (previous.verdict === "ready") return { check: false, reason: "already handed to a maintainer", previous };
 
     const change = this.changeSince(previous, item);
     return change ? { check: true, reason: change, previous } : { check: false, reason: "nothing new since the last check", previous };
@@ -27,13 +27,12 @@ export class Gate {
   /** Checks that need nothing beyond the issue itself, so they can run before anything else is fetched. */
   standBackReasonFromIssue(item: Item): string | null {
     const { config } = this;
-    if (config.isMaintainer(item.author)) return "opened by the maintainer";
     if (item.authorIsBot) return "opened by a bot";
-    if (item.authorIsTrusted) return "opened by a collaborator";
+    if (item.authorIsTrusted) return "opened by a maintainer or collaborator";
     if (config.trustedAuthors.includes(item.author.toLowerCase())) return "author is in trusted_authors";
     if (item.labelNames.includes(config.label("skip"))) return "has the skip label";
     if (item.isDraft) return "draft pull request";
-    if (item.assigneeLogins.some((login) => config.isMaintainer(login))) return "the maintainer is assigned";
+    if (item.assigneeLogins.length) return "someone is already assigned";
     return null;
   }
 
@@ -41,8 +40,8 @@ export class Gate {
     const fromIssue = this.standBackReasonFromIssue(item);
     if (fromIssue) return fromIssue;
 
-    const tookPart = [...item.comments, ...item.reviews].some((entry) => this.config.isMaintainer(entry.user?.login));
-    return tookPart ? "the maintainer has already taken part" : null;
+    const tookPart = [...item.comments, ...item.reviews].some((entry) => isTrusted(entry.author_association));
+    return tookPart ? "a maintainer has already taken part" : null;
   }
 
   private changeSince(previous: Marker, item: Item): string | null {

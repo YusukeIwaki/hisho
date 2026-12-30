@@ -16,7 +16,7 @@ hisho は Railway で動く小さな MCP サーバーです。GitHub App の鍵�
 
 次のリンクを開くと、必要な項目が入った状態の作成画面になります。
 
-<https://github.com/settings/apps/new?name=yusukeiwaki-hisho&description=First-pass%20check%20of%20issues%20and%20pull%20requests%20against%20the%20AI%20policy.&url=https%3A%2F%2Fgithub.com%2FYusukeIwaki%2Fhisho&public=false&webhook_active=false&issues=write&pull_requests=write&metadata=read>
+<https://github.com/settings/apps/new?name=HishoApp&description=First-pass%20check%20of%20issues%20and%20pull%20requests%20against%20the%20AI%20policy.&url=https%3A%2F%2Fgithub.com%2FYusukeIwaki%2Fhisho&public=false&webhook_active=false&issues=write&pull_requests=write&metadata=read>
 
 - **Callback URL** に `https://<ドメイン>/oauth/github/callback` を入れます。あなたが MCP に接続するときの GitHub ログインに使います。
 - 「Request user authorization (OAuth) during installation」はオフのままにします。
@@ -58,7 +58,7 @@ openssl rand -base64 48
 
 Codex 側で MCP サーバー（コネクタ）として `https://<ドメイン>/mcp` を登録します。認証方式は OAuth です。
 
-接続を始めると、GitHub のログイン画面を経て hisho の確認画面が出ます。接続元のアプリ名と戻り先のホストを確かめて「Approve」を押してください。`YusukeIwaki` 以外のアカウントは、ここで拒否されます。
+接続を始めると、GitHub のログイン画面を経て hisho の確認画面が出ます。接続元のアプリ名と戻り先のホストを確かめて「Approve」を押してください。サインインは誰でもできますが、見えるのは「アプリが入っていて、かつ自分に書き込み権限があるリポジトリ」だけです。`ready` になったものは、確認を実行した人にアサインされます。
 
 接続登録が拒否される場合は、Railway のログに `OAuth registration refused: The host ... is not listed` と出ています。そのホストを `config.yml` の `oauth_redirect_hosts` に足して push してください。
 

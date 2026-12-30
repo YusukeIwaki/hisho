@@ -17,19 +17,20 @@ async function answer(work: () => Promise<string>): Promise<ToolResult> {
   } catch (error) {
     if (!(error instanceof Refusal || error instanceof GitHubError)) throw error;
     const notInstalled = error instanceof GitHubError && error.status === 404;
-    const text = notInstalled ? "Not found. hisho is not installed on that repository, or the number does not exist there." : error.message;
+    const text = notInstalled ? "Not found. hisho is not installed on that repository, you do not have write access to it, or the number does not exist there." : error.message;
     return { content: [{ type: "text", text }], isError: true };
   }
 }
 
-function mcpServer(desk: Desk): McpServer {
+/** The tools, bound to the GitHub user who signed in: they reach only what that user maintains. */
+function mcpServer(desk: Desk, user: string): McpServer {
   const server = new McpServer({ name: "hisho", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
 
   server.registerTool("list_pending", {
     title: "List what needs a first-pass check",
-    description: "Lists the open issues and pull requests, across every repository hisho is installed on, that need a first-pass check now. Call this first.",
+    description: "Lists the open issues and pull requests, across every repository you maintain that hisho is installed on, that need a first-pass check now. Call this first.",
     annotations: { readOnlyHint: true },
-  }, () => answer(() => desk.pending()));
+  }, () => answer(() => desk.pending(user)));
 
   server.registerTool("get_item", {
     title: "Read one issue or pull request",
@@ -39,11 +40,11 @@ function mcpServer(desk: Desk): McpServer {
       number: z.number().int().positive().describe("Issue or pull request number"),
     },
     annotations: { readOnlyHint: true },
-  }, ({ repo, number }) => answer(() => desk.open(repo, number)));
+  }, ({ repo, number }) => answer(() => desk.open(user, repo, number)));
 
   server.registerTool("submit_result", {
     title: "Submit the result of a check",
-    description: "Records your verdict on one issue or pull request. hisho then posts the comment, sets the labels and, for `ready`, assigns the maintainer. Call it once per item, after get_item.",
+    description: "Records your verdict on one issue or pull request. hisho then posts the comment, sets the labels and, for `ready`, assigns you. Call it once per item, after get_item.",
     inputSchema: {
       repo: z.string().describe("owner/name"),
       number: z.number().int().positive(),
@@ -53,7 +54,7 @@ function mcpServer(desk: Desk): McpServer {
       message_to_author: z.string().describe("Posted to the author for needs_author and out_of_policy. Empty for ready."),
       note_for_maintainer: z.string().describe("Posted for the maintainer when the verdict is ready. Empty otherwise."),
     },
-  }, (input) => answer(() => desk.submit({
+  }, (input) => answer(() => desk.submit(user, {
     repo: input.repo, number: input.number, ticket: input.ticket, verdict: input.verdict, reason: input.reason,
     messageToAuthor: input.message_to_author, noteForMaintainer: input.note_for_maintainer,
   })));
@@ -80,7 +81,7 @@ export function createHandler(auth: Auth, desk: Desk): (request: Request) => Pro
 
     // No sessions: each request gets a fresh server, so any instance can answer and a restart loses nothing.
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    await mcpServer(desk).connect(transport);
+    await mcpServer(desk, login).connect(transport);
     return transport.handleRequest(request, { authInfo: { token: token!, clientId: login, scopes: [] } });
   };
 }

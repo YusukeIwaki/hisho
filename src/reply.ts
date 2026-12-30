@@ -27,7 +27,8 @@ export function defuse(text: string): string {
 
 /** Turns a verdict into labels, an assignment and at most one comment. */
 export class Reply {
-  constructor(private readonly config: Config) {}
+  /** `maintainer` is the person hisho is working for on this item: the one a ready item is handed to. */
+  constructor(private readonly config: Config, private readonly maintainer: string) {}
 
   plan(item: Item, verdict: Verdict, previous: Marker | null, checkedAt: Date): Plan {
     const { config } = this;
@@ -42,7 +43,7 @@ export class Reply {
       verdict: name,
       labelsToAdd: item.labelNames.includes(label) ? [] : [label],
       labelsToRemove: item.labelNames.filter((existing) => existing !== label && config.verdictLabels.includes(existing)),
-      assignees: name === "ready" && config.notify !== "mention" ? [config.maintainer] : [],
+      assignees: name === "ready" && config.notify !== "mention" ? [this.maintainer] : [],
       comment: speaks ? this.commentText(verdict, marker, written >= config.maxAuthorComments) : null,
       markerUpdate: !speaks && previous?.commentId && previous.commentBody
         ? { commentId: previous.commentId, body: marker.replaceIn(previous.commentBody) }
@@ -71,7 +72,7 @@ export class Reply {
 
   private commentText(verdict: Verdict, marker: Marker, last: boolean): string {
     const { config } = this;
-    const cc = config.notify === "assign" ? "" : ` cc @${config.maintainer}`;
+    const cc = config.notify === "assign" ? "" : ` cc @${this.maintainer}`;
     const body = marker.verdict === "ready"
       ? `Ready for review.${cc} ${defuse(verdict.noteForMaintainer)}`
       : defuse(verdict.messageToAuthor);

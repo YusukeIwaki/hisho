@@ -6,7 +6,7 @@ import { Config } from "../src/config.ts";
 import { Desk, type Installations } from "../src/desk.ts";
 import { createHandler } from "../src/server.ts";
 import { Signer } from "../src/signed.ts";
-import { BOT, comment, issue } from "./helpers.ts";
+import { BOT, issue, maintainerComment } from "./helpers.ts";
 
 const BASE = "https://hisho.test";
 const REDIRECT = "https://chatgpt.com/connector/callback";
@@ -15,9 +15,10 @@ const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 const settings = Bun.YAML.parse(readFileSync("config.yml", "utf8")) as Record<string, unknown>;
 
 /** A stand-in for GitHub holding one open issue. It records everything written to it. */
-function fakeGitHub(comments: any[] = [], rules: string | null = null) {
+function fakeGitHub(comments: any[] = [], rules: string | null = null, permission = "admin") {
   const written: { method: string; path: string; body?: any }[] = [];
   const read = async (path: string) => {
+    if (path.endsWith("/permission")) return { permission };
     if (path.endsWith("/comments")) return comments;
     if (path.startsWith("/search/issues")) return { total_count: 0, items: [] };
     if (path.startsWith("/users/")) return { created_at: "2020-01-01T00:00:00Z" };
@@ -28,9 +29,9 @@ function fakeGitHub(comments: any[] = [], rules: string | null = null) {
   return { written, file: async () => rules, get: read, list: read, post: write("POST"), patch: write("PATCH"), delete: write("DELETE") };
 }
 
-function setUp(options: { dryRun?: boolean; signedInAs?: string; comments?: any[]; rules?: string } = {}) {
+function setUp(options: { dryRun?: boolean; signedInAs?: string; comments?: any[]; rules?: string; permission?: string } = {}) {
   const config = new Config({ ...settings, dry_run: options.dryRun ?? true });
-  const github = fakeGitHub(options.comments, options.rules ?? null);
+  const github = fakeGitHub(options.comments, options.rules ?? null, options.permission);
   const installations = {
     botLogin: async () => BOT,
     repositories: async () => [{ repo: "o/r", github }],
@@ -93,7 +94,7 @@ describe("connecting", () => {
     expect(response.headers.get("www-authenticate")).toContain(`resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`);
   });
 
-  test("the maintainer can sign in and reach the tools", async () => {
+  test("a maintainer can sign in and reach the tools", async () => {
     const site = setUp();
     const { access_token: token } = await connect(site);
     const tools = (await mcp(site, token, "tools/list")).tools.map((tool: any) => tool.name);
@@ -116,15 +117,29 @@ describe("connecting", () => {
 });
 
 describe("keeping everyone else out", () => {
-  test("anyone but the maintainer is turned away after signing in with GitHub", async () => {
-    const site = setUp({ signedInAs: "someone-else" });
-    const { client_id: clientId } = await (await register(site)).json() as { client_id: string };
-    const response = await signIn(site, clientId);
-    expect(response.status).toBe(403);
-    expect(await response.text()).not.toContain('name="consent"');
+  test("someone without write access to a repository sees nothing of it", async () => {
+    const site = setUp({ signedInAs: "someone-else", permission: "read" });
+    const { access_token: token } = await connect(site);
+    expect(await callTool(site, token, "list_pending")).toBe("Nothing needs a first-pass check.");
+    expect(await callTool(site, token, "get_item", { repo: "o/r", number: 1 })).toStartWith("Not found.");
   });
 
-  test("signing in alone issues nothing: the maintainer must press approve", async () => {
+  test("someone without write access cannot have hisho write there", async () => {
+    const site = setUp({ dryRun: false, signedInAs: "someone-else", permission: "read" });
+    const { access_token: token } = await connect(site);
+    const answer = await callTool(site, token, "submit_result", { repo: "o/r", number: 1, ticket: new Date().toISOString(), verdict: "ready", reason: "r", message_to_author: "", note_for_maintainer: "Looks real." });
+    expect(answer).toStartWith("Not found.");
+    expect(site.github.written).toEqual([]);
+  });
+
+  test("a ready item is assigned to the maintainer who ran the check", async () => {
+    const site = setUp({ dryRun: false, signedInAs: "co-maintainer", permission: "write" });
+    const { access_token: token } = await connect(site);
+    await callTool(site, token, "submit_result", { repo: "o/r", number: 1, ticket: new Date().toISOString(), verdict: "ready", reason: "r", message_to_author: "", note_for_maintainer: "Looks real." });
+    expect(site.github.written.find((call) => call.path.endsWith("/assignees"))?.body).toEqual({ assignees: ["co-maintainer"] });
+  });
+
+  test("signing in alone issues nothing: the person must press approve", async () => {
     const site = setUp();
     const { client_id: clientId } = await (await register(site)).json() as { client_id: string };
     const response = await signIn(site, clientId);
@@ -183,7 +198,7 @@ describe("the tools", () => {
   });
 
   test("list_pending says so when there is nothing to do", async () => {
-    const site = setUp({ comments: [comment("YusukeIwaki", "On it.")] });
+    const site = setUp({ comments: [maintainerComment("On it.")] });
     const { access_token: token } = await connect(site);
     expect(await callTool(site, token, "list_pending")).toBe("Nothing needs a first-pass check.");
   });
@@ -221,8 +236,8 @@ describe("the tools", () => {
     expect(site.github.written[1]!.body.body).toContain("How did you run into this?");
   });
 
-  test("submit_result does nothing once the maintainer has stepped in", async () => {
-    const site = setUp({ dryRun: false, comments: [comment("YusukeIwaki", "On it.")] });
+  test("submit_result does nothing once a maintainer has stepped in", async () => {
+    const site = setUp({ dryRun: false, comments: [maintainerComment("On it.")] });
     const { access_token: token } = await connect(site);
     const result = await callTool(site, token, "submit_result", { ...submission, ticket: new Date().toISOString() });
     expect(result).toContain("no longer needs a check");

@@ -3,7 +3,6 @@
 
 # 最終的に判断する人。MCP に接続できるのもこの GitHub アカウントだけです。
 # hisho はこの人の発言・レビュー・アサインがある Issue/PR には一切触れません。
-maintainer: YusukeIwaki
 
 # true の間は GitHub に何も書き込みません。
 # submit_result は「こうするつもり」という内容を返すだけになるので、Codex の実行結果で確認できます。

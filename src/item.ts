@@ -3,6 +3,11 @@ import type { GitHub } from "./github.ts";
 
 const TRUSTED_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"];
 
+/** Whether GitHub says the writer of an issue, comment or review belongs to the repository. */
+export function isTrusted(association: string | undefined): boolean {
+  return TRUSTED_ASSOCIATIONS.includes(association ?? "");
+}
+
 /** One open issue or pull request, with the conversation around it. */
 export class Item {
   constructor(
@@ -33,7 +38,7 @@ export class Item {
   get kind(): string { return this.isPullRequest ? "pull request" : "issue"; }
   get ref(): string { return `${this.repo}#${this.number}`; }
   get authorIsBot(): boolean { return this.issue.user?.type === "Bot"; }
-  get authorIsTrusted(): boolean { return TRUSTED_ASSOCIATIONS.includes(this.issue.author_association); }
+  get authorIsTrusted(): boolean { return isTrusted(this.issue.author_association); }
   get labelNames(): string[] { return (this.issue.labels ?? []).map((label: any) => label.name); }
   get assigneeLogins(): string[] { return (this.issue.assignees ?? []).map((user: any) => user.login); }
 

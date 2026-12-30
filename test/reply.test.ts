@@ -4,7 +4,7 @@ import { briefingFor } from "../src/briefing.ts";
 import { defuse, Reply, type Verdict } from "../src/reply.ts";
 import { BOT, comment, config, hishoComment, issue, item, marker } from "./helpers.ts";
 
-const reply = new Reply(config);
+const reply = new Reply(config, "a-maintainer");
 const now = new Date();
 const verdict = (name: Verdict["verdict"], text: string): Verdict =>
   ({ verdict: name, reason: "because", messageToAuthor: name === "ready" ? "" : text, noteForMaintainer: name === "ready" ? text : "" });
@@ -13,7 +13,7 @@ const previousWith = (authorComments: number) => Marker.latest([hishoComment(mar
 describe("a ready verdict", () => {
   const plan = reply.plan(item(), verdict("ready", "A real report from @someone."), null, now);
 
-  test("assigns the maintainer", () => expect(plan.assignees).toEqual(["YusukeIwaki"]));
+  test("assigns the maintainer it is working for", () => expect(plan.assignees).toEqual(["a-maintainer"]));
   test("adds the ready label", () => expect(plan.labelsToAdd).toEqual(["hisho: ready"]));
   test("leaves a note", () => expect(plan.comment).toContain("Ready for review."));
   test("mentions nobody", () => expect(plan.comment).not.toMatch(/@\w/));
@@ -54,7 +54,7 @@ describe("the limit on comments to the author", () => {
   test("past the limit, a good answer still reaches the maintainer", () => {
     const waiting = item({ issue: issue({ labels: [{ name: "hisho: waiting for author" }] }) });
     const plan = reply.plan(waiting, verdict("ready", "Answered well."), previousWith(2), now);
-    expect(plan.assignees).toEqual(["YusukeIwaki"]);
+    expect(plan.assignees).toEqual(["a-maintainer"]);
     expect(plan.labelsToRemove).toEqual(["hisho: waiting for author"]);
     expect(plan.comment).not.toBeNull();
   });
@@ -68,16 +68,20 @@ describe("text written by the agent", () => {
 });
 
 describe("the briefing", () => {
+  test("names the maintainer and the repository it is working for", () => {
+    expect(briefingFor(config, "a-maintainer", item(), null, "", "t")).toContain("working for a-maintainer, a maintainer of o/r");
+  });
+
   test("carries the general policy", () => {
-    expect(briefingFor(config, item(), null, "", "t")).toContain("A human answers");
+    expect(briefingFor(config, "a-maintainer", item(), null, "", "t")).toContain("A human answers");
   });
 
   test("adds the rules a repository keeps in hisho-rules.md", () => {
-    const briefing = briefingFor(config, item(), "Only bug fixes are taken.", "", "t");
+    const briefing = briefingFor(config, "a-maintainer", item(), "Only bug fixes are taken.", "", "t");
     expect(briefing).toContain("<repository_rules file=\"hisho-rules.md\" repository=\"o/r\">\nOnly bug fixes are taken.");
   });
 
   test("says so when a repository has no rules of its own", () => {
-    expect(briefingFor(config, item(), null, "", "t")).toContain("This repository has no hisho-rules.md");
+    expect(briefingFor(config, "a-maintainer", item(), null, "", "t")).toContain("This repository has no hisho-rules.md");
   });
 });

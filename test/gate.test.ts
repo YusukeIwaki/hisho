@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Gate } from "../src/gate.ts";
 import { Marker } from "../src/marker.ts";
-import { BOT, comment, config, hishoComment, issue, item, marker } from "./helpers.ts";
+import { BOT, comment, config, maintainerComment, hishoComment, issue, item, marker } from "./helpers.ts";
 
 const gate = new Gate(config, BOT);
 
@@ -11,7 +11,7 @@ describe("when hisho stands back", () => {
   });
 
   test.each([
-    ["the maintainer", issue({ user: { login: "yusukeiwaki", type: "User" } })],
+    ["the owner", issue({ author_association: "OWNER" })],
     ["a bot", issue({ user: { login: "dependabot[bot]", type: "Bot" } })],
     ["a collaborator", issue({ author_association: "COLLABORATOR" })],
   ])("an item opened by %s is left alone", (_who, opened) => {
@@ -21,17 +21,21 @@ describe("when hisho stands back", () => {
   test.each([
     ["the skip label", issue({ labels: [{ name: "hisho: skip" }] })],
     ["draft status", issue({ draft: true, pull_request: {} })],
-    ["the maintainer assigned", issue({ assignees: [{ login: "YusukeIwaki" }] })],
+    ["someone assigned", issue({ assignees: [{ login: "a-maintainer" }] })],
   ])("an item with %s is left alone", (_what, marked) => {
     expect(gate.decide(item({ issue: marked })).check).toBe(false);
   });
 
-  test("once the maintainer has commented, hisho stays out", () => {
-    expect(gate.decide(item({ comments: [comment("YusukeIwaki", "Thanks, looking.")] })).check).toBe(false);
+  test("once a maintainer has commented, hisho stays out", () => {
+    expect(gate.decide(item({ comments: [maintainerComment("Thanks, looking.")] })).check).toBe(false);
   });
 
-  test("once the maintainer has reviewed, hisho stays out", () => {
-    expect(gate.decide(item({ reviews: [{ user: { login: "YusukeIwaki" }, state: "COMMENTED" }] })).check).toBe(false);
+  test("once a maintainer has reviewed, hisho stays out", () => {
+    expect(gate.decide(item({ reviews: [{ user: { login: "a-maintainer" }, author_association: "MEMBER", state: "COMMENTED" }] })).check).toBe(false);
+  });
+
+  test("a comment from another outsider does not count as a maintainer stepping in", () => {
+    expect(gate.decide(item({ comments: [comment("passer-by", "Same here.")] })).check).toBe(true);
   });
 });
 

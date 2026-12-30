@@ -3,7 +3,7 @@ import { Item } from "../src/item.ts";
 import { Marker } from "../src/marker.ts";
 import type { VerdictName } from "../src/config.ts";
 
-export const BOT = "yusukeiwaki-hisho[bot]";
+export const BOT = "hishoapp[bot]";
 export const config = Config.load();
 
 export function issue(overrides: Record<string, unknown> = {}) {
@@ -21,6 +21,11 @@ export function item(parts: { issue?: any; comments?: any[]; reviews?: any[]; he
 
 export function comment(login: string, body: string, at = "2026-12-10T00:00:00Z", type = "User", id = 10) {
   return { id, user: { login, type }, body, created_at: at };
+}
+
+/** A comment by someone who belongs to the repository. */
+export function maintainerComment(body: string) {
+  return { ...comment("a-maintainer", body), author_association: "OWNER" };
 }
 
 export function marker(verdict: VerdictName, of: Item, authorComments = 1, at = "2026-12-05T00:00:00Z") {

@@ -1,6 +1,6 @@
 # hisho
 
-`yusukeiwaki-hisho` is a GitHub App that reads new issues and pull requests on [@YusukeIwaki](https://github.com/YusukeIwaki)'s repositories before he does. (*Hisho* is Japanese for secretary.)
+[HishoApp](https://github.com/apps/hishoapp) is a GitHub App that reads new issues and pull requests on a maintainer's repositories before the maintainer does. (*Hisho* is Japanese for secretary.)
 
 It checks each one against the [AI policy](AI_POLICY.md) and then does one of three things:
 
@@ -26,7 +26,7 @@ This repository is a small [MCP](https://modelcontextprotocol.io) server. It hol
 
 The reading and judging is done by the maintainer's own AI agent, which connects on a schedule. The server contains no AI. It decides by fixed rules what needs a check, and it enforces the limits whatever the agent sends: the disclosure footer, at most two comments to an author, no mentions, nothing once the maintainer has stepped in.
 
-- Only the maintainer can connect. The server signs him in with GitHub and asks him to approve each client.
+- Anyone can sign in with GitHub, and each client has to be approved by the person signing in. What they reach is decided per repository: only repositories the app is installed on and they can write to. A ready item is assigned to whoever ran the check.
 - There is no database and no scheduler. What hisho decided is stored as a hidden marker in its own comment, so it looks again only when the author replies, pushes or edits.
 
 ## Changing its behaviour

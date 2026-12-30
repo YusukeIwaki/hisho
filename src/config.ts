@@ -17,7 +17,6 @@ export class Config {
     return new Config(Bun.YAML.parse(readFileSync(join(root, "config.yml"), "utf8")) as Record<string, any>, root);
   }
 
-  get maintainer(): string { return this.data.maintainer; }
   get dryRun(): boolean { return this.data.dry_run !== false; }
   get notify(): "assign" | "mention" | "both" { return this.data.notify ?? "assign"; }
   get maxAuthorComments(): number { return this.data.max_author_comments ?? 2; }
@@ -29,10 +28,6 @@ export class Config {
   get verdictLabels(): string[] { return VERDICTS.map((name) => this.label(name)); }
 
   label(name: LabelName): string { return this.data.labels[name]; }
-
-  isMaintainer(login: string | undefined | null): boolean {
-    return (login ?? "").toLowerCase() === this.maintainer.toLowerCase();
-  }
 
   /** The policy applied everywhere. A repository adds its own rules in a hisho-rules.md at its root. */
   get policy(): string {

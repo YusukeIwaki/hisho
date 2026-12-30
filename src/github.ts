@@ -80,7 +80,7 @@ export class App {
 
   private asApp(): GitHub { return new GitHub(appJwt(this.appId, this.privateKeyPem)); }
 
-  /** The name the app's comments appear under, e.g. `yusukeiwaki-hisho[bot]`. */
+  /** The name the app's comments appear under, e.g. `hishoapp[bot]`. */
   async botLogin(): Promise<string> {
     this.login ??= `${(await this.asApp().get("/app")).slug}[bot]`;
     return this.login;
