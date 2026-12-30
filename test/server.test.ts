@@ -8,6 +8,7 @@ import { createHandler } from "../src/server.ts";
 import { Signer } from "../src/signed.ts";
 import { MemoryAuditLog, type AuditLog } from "../src/audit.ts";
 import { BOT, issue, maintainerComment } from "./helpers.ts";
+import { ClickHouseAuditLog } from "../src/audit.ts";
 
 const BASE = "https://hisho.test";
 const REDIRECT = "https://chatgpt.com/connector/callback";
@@ -114,6 +115,23 @@ describe("connecting", () => {
     const { refresh_token: refreshToken } = await connect(site);
     const renewed = await (await site.send("/oauth/token", site.form({ grant_type: "refresh_token", refresh_token: refreshToken }))).json() as { access_token: string };
     expect((await mcp(site, renewed.access_token, "tools/list")).tools).toHaveLength(4);
+  });
+});
+
+describe("the audit log in ClickHouse", () => {
+  test("waits for a database that is not reachable yet", async () => {
+    const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
+    const port = probe.port;
+    await probe.stop(true);
+    const log = new ClickHouseAuditLog(`http://127.0.0.1:${port}`, "u", "p");
+    const asked = log.recent("someone", 5);
+    await Bun.sleep(700);
+    const late = Bun.serve({ port, fetch: () => new Response("") });
+    try {
+      expect(await asked).toEqual([]);
+    } finally {
+      await late.stop(true);
+    }
   });
 });
 

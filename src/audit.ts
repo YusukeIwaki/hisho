@@ -119,14 +119,31 @@ export class ClickHouseAuditLog implements AuditLog {
     const url = new URL(this.url);
     url.searchParams.set("query", query);
     for (const [name, value] of Object.entries(params)) url.searchParams.set(`param_${name}`, value);
-    const response = await fetch(url, {
+    const response = await connecting(() => fetch(url, {
       method: "POST",
       headers: { "X-ClickHouse-User": this.user, "X-ClickHouse-Key": this.password },
       body,
       signal: AbortSignal.timeout(10_000),
-    });
+    }));
     const text = await response.text();
     if (!response.ok) throw new Error(`ClickHouse ${response.status}: ${text.slice(0, 300)}`);
     return text;
+  }
+}
+
+/**
+ * Tries again for a few seconds while the connection is refused. A service that has just woken
+ * from sleep is not on the private network for its first seconds, so its first query would
+ * otherwise fail. A refused connection sent nothing, so trying again cannot write a row twice.
+ */
+async function connecting(send: () => Promise<Response>): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send();
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (attempt >= 8 || (code !== "ECONNREFUSED" && code !== "ConnectionRefused")) throw error;
+      await Bun.sleep(500);
+    }
   }
 }
