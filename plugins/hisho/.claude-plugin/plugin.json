@@ -18,5 +18,8 @@
     "ai-policy"
   ],
   "privacyPolicyUrl": "https://yusukeiwaki-hisho.up.railway.app/privacy",
-  "icon": "./.claude-plugin/icon.png"
+  "icon": "./.claude-plugin/icon.png",
+  "supportUrl": "https://github.com/YusukeIwaki/hisho/issues",
+  "termsOfServiceUrl": "https://yusukeiwaki-hisho.up.railway.app/terms",
+  "documentationUrl": "https://github.com/YusukeIwaki/hisho#readme"
 }
