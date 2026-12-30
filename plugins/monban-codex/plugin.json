@@ -33,8 +33,8 @@
         ],
         "websiteURL": "https://github.com/YusukeIwaki/monban",
         "supportURL": "https://github.com/YusukeIwaki/monban/issues",
-        "privacyPolicyURL": "https://yusukeiwaki-monban.up.railway.app/privacy",
-        "termsOfServiceURL": "https://yusukeiwaki-monban.up.railway.app/terms",
+        "privacyPolicyURL": "https://monban.up.railway.app/privacy",
+        "termsOfServiceURL": "https://monban.up.railway.app/terms",
         "defaultPrompt": [
           "Set up Monban for my repository.",
           "Run Monban's first-pass check on my new issues and pull requests.",

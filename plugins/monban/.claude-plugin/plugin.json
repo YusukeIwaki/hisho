@@ -17,9 +17,9 @@
     "pull-requests",
     "ai-policy"
   ],
-  "privacyPolicyUrl": "https://yusukeiwaki-monban.up.railway.app/privacy",
+  "privacyPolicyUrl": "https://monban.up.railway.app/privacy",
   "icon": "./.claude-plugin/icon.png",
   "supportUrl": "https://github.com/YusukeIwaki/monban/issues",
-  "termsOfServiceUrl": "https://yusukeiwaki-monban.up.railway.app/terms",
+  "termsOfServiceUrl": "https://monban.up.railway.app/terms",
   "documentationUrl": "https://github.com/YusukeIwaki/monban#readme"
 }

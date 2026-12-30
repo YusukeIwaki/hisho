@@ -2,7 +2,7 @@
   "mcpServers": {
     "monban": {
       "type": "http",
-      "url": "https://yusukeiwaki-monban.up.railway.app/mcp"
+      "url": "https://monban.up.railway.app/mcp"
     }
   }
 }

@@ -44,7 +44,7 @@ Then ask it to set up Monban. The plugin has three skills: `setup`, `write-rules
 
 ## What it did
 
-Every verdict monban applies is written to an audit log: whose behalf it acted on, the repository, the verdict and the reason, what it did on GitHub and what it wrote. [/tasks](https://yusukeiwaki-monban.up.railway.app/tasks) shows the newest entries to the person they were made for, after a GitHub sign-in. You can disconnect individual clients there. History is limited to your GitHub account ID and public repositories where you still have write access. Entries disappear after 30 days. The server deletes expired rows at startup and hourly while running.
+Every verdict monban applies is written to an audit log: whose behalf it acted on, the repository, the verdict and the reason, what it did on GitHub and what it wrote. [/tasks](https://monban.up.railway.app/tasks) shows the newest entries to the person they were made for, after a GitHub sign-in. You can disconnect individual clients there. History is limited to your GitHub account ID and public repositories where you still have write access. Entries disappear after 30 days. The server deletes expired rows at startup and hourly while running.
 
 ## Changing its behaviour
 
