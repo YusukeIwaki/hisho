@@ -52,11 +52,11 @@ export class Dossier {
   /** Facts about the author that are counted, not judged. */
   private async authorFacts(item: Item): Promise<string> {
     const login = item.author;
-    const count = async (query: string) => (await this.github.get("/search/issues", { q: query, per_page: 1 })).total_count;
+    const count = async (query: string) => (await this.github.get("/search/issues", { q: `is:public ${query}`, per_page: 1 })).total_count;
     try {
       const user = await this.github.get(`/users/${login}`);
       const since = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
-      const recent = await this.github.get("/search/issues", { q: `author:${login} type:pr created:>=${since}`, per_page: 100 });
+      const recent = await this.github.get("/search/issues", { q: `is:public author:${login} type:pr created:>=${since}`, per_page: 100 });
       const repos = [...new Set<string>(recent.items.map((pull: any) => pull.repository_url.split("/").slice(-2).join("/")))];
       const pullsHere = await count(`repo:${item.repo} author:${login} type:pr`);
       const mergedHere = await count(`repo:${item.repo} author:${login} type:pr is:merged`);
@@ -66,11 +66,11 @@ export class Dossier {
       return [
         `GitHub account created: ${user.created_at}`,
         `In this repository: ${pullsHere} pull request(s) opened, ${mergedHere} of them merged; ${issuesHere} issue(s) opened.`,
-        `Across all of GitHub in the last 30 days: ${recent.total_count} pull request(s) opened.`,
+        `Across public GitHub repositories in the last 30 days: ${recent.total_count} pull request(s) opened.`,
         `Repositories among the newest ${recent.items.length} of those: ${repos.length} different one(s)${sample}.`,
       ].join("\n");
     } catch (error) {
-      if (error instanceof GitHubError) return `(could not be collected: ${error.message})`;
+      if (error instanceof GitHubError) return "(could not be collected)";
       throw error;
     }
   }

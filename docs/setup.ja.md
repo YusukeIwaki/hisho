@@ -20,7 +20,7 @@ hisho は Railway で動く小さな MCP サーバーです。GitHub App の鍵�
 
 - **Callback URL** に `https://<ドメイン>/oauth/github/callback` を入れます。あなたが MCP に接続するときの GitHub ログインに使います。
 - 「Request user authorization (OAuth) during installation」はオフのままにします。
-- 権限は Issues と Pull requests の読み書き、Metadata の読み取りだけです。コードの読み書き権限はありません。
+- Issues と Pull requests は読み書き、Metadata は読み取りにします。公開リポジトリの既定ブランチから `hisho-rules.md` を読みます。
 - Webhook は使いません（オフのまま）。
 
 作成後の画面で次の4つを控えます。
@@ -34,25 +34,28 @@ hisho は Railway で動く小さな MCP サーバーです。GitHub App の鍵�
 
 ### 3. 対象リポジトリに App をインストールする
 
-App の設定画面の「Install App」から、hisho に見てほしいリポジトリを選びます（たとえば `capybara-playwright-driver` と `playwright-ruby-client`）。インストールしたリポジトリすべてが対象になり、あとから足したり外したりしても hisho 側の設定は要りません。
+App の設定画面の「Install App」から、**Only select repositories** で対象の公開リポジトリだけを選びます（たとえば `capybara-playwright-driver` と `playwright-ruby-client`）。非公開、internal、アーカイブ済みのリポジトリは対象外です。投稿者の活動も公開情報だけを集計します。
 対象を増やすときも減らすときも、ここで選び直すだけです。
 
-### 4. Railway に環境変数を設定する
+### 4. Railway に PostgreSQL と環境変数を設定する
+
+同じプロジェクトに PostgreSQL を追加し、アプリ側の `DATABASE_URL` から PostgreSQL サービスの `DATABASE_URL` を参照します。起動時に `hisho_grants`、`hisho_used`、`hisho_audit_log` およびインデックスを作成するため、専用データベースにテーブルを作成できるユーザーを指定します。
 
 | 変数 | 値 |
 | --- | --- |
 | `HISHO_PUBLIC_URL` | `https://<ドメイン>` |
+| `DATABASE_URL` | 必須。接続の認可、重複投稿防止、監査ログに共通で使用する PostgreSQL 接続 URL |
 | `HISHO_APP_ID` | App ID |
 | `HISHO_PRIVATE_KEY` | `.pem` の中身をそのまま（複数行のまま貼れます） |
 | `HISHO_GITHUB_CLIENT_ID` | Client ID |
 | `HISHO_GITHUB_CLIENT_SECRET` | Client secret |
 | `HISHO_SIGNING_SECRET` | 下のコマンドで作った乱数 |
-| `HISHO_CLICKHOUSE_URL` | 監査ログを書く ClickHouse の HTTP の URL（例: `http://clickhouse.railway.internal:8123`）。省くとメモリ上にだけ記録し、再起動で消えます |
-| `HISHO_CLICKHOUSE_USER` / `HISHO_CLICKHOUSE_PASSWORD` | ClickHouse のユーザーとパスワード |
 
 ```bash
 openssl rand -base64 48
 ```
+
+複数台で動かす場合は全レプリカで同じ PostgreSQL と `HISHO_SIGNING_SECRET` を使ってください。
 
 設定後に再デプロイし、`https://<ドメイン>/healthz` が `ok` を返せば起動しています。登録が済んだら、ダウンロードした `.pem` は削除してかまいません。
 
@@ -60,7 +63,7 @@ openssl rand -base64 48
 
 Codex 側で MCP サーバー（コネクタ）として `https://<ドメイン>/mcp` を登録します。認証方式は OAuth です。
 
-接続を始めると、GitHub のログイン画面を経て hisho の確認画面が出ます。接続元のアプリ名と戻り先のホストを確かめて「Approve」を押してください。サインインは誰でもできますが、見えるのは「アプリが入っていて、かつ自分に書き込み権限があるリポジトリ」だけです。`ready` になったものは、確認を実行した人にアサインされます。
+接続を始めると、GitHub のログイン画面を経て hisho の確認画面が出ます。接続元のアプリ名と戻り先のホストを確かめて「Approve」を押してください。サインインは誰でもできますが、見えるのは「アプリが入っていて、かつ自分に書き込み権限がある公開リポジトリ」だけです。`ready` になったものは、確認を実行した人にアサインされます。
 
 接続登録が拒否される場合は、Railway のログに `OAuth registration refused: The host ... is not listed` と出ています。そのホストを `config.yml` の `oauth_redirect_hosts` に足して push してください。
 
@@ -68,7 +71,7 @@ Codex 側で MCP サーバー（コネクタ）として `https://<ドメイン>
 
 [codex-task.md](codex-task.md) の文面で定期タスクを作ります。
 
-`config.yml` は最初 `dry_run: true` です。この間は GitHub に何も書き込みません。
+同梱の `config.yml` は `dry_run: false` です。試運転の前に `dry_run: true` に変更して再デプロイします。この間は GitHub に何も書き込みません。
 
 1. タスクを一度実行する。
 2. 実行結果に、各 Issue/PR への判定と、投稿するつもりのコメント全文が出るので読む。
@@ -90,4 +93,7 @@ Codex 側で MCP サーバー（コネクタ）として `https://<ドメイン>
 - **誰も呼ばなければ何も起きません。** 定期タスクが止まると一次確認も止まり、通知はありません。ときどきタスクの実行履歴を見てください。
 - **接続を全部切りたいとき**は、`HISHO_SIGNING_SECRET` を別の値に変えて再デプロイします。発行済みのトークンがすべて無効になります。
 - **アクセストークンは1時間、更新用トークンは30日で切れます。** 30日以上タスクが動かなかった場合は、Codex 側で接続し直してください。
-- サーバーは状態を持ちません。再起動や再デプロイで失われるものはありません。
+- 接続ごとの解除は `/tasks` の Disconnect から行います。PostgreSQL に接続情報と処理の重複防止用データを保存します。接続情報を失うと再接続が必要です。
+- 旧版から移行するときは定期タスクを止め、旧サーバーを停止してから切り替え、各クライアントで再接続してください。旧トークンと旧チケットは使えません。GitHub ログイン名を変更したときも再接続してください。
+- 監査ログは PostgreSQL に保存し、30日経過した時点から表示しません。期限切れの行はサーバー起動時と稼働中の1時間ごとに削除します。
+- 旧 ClickHouse の履歴は GitHub の数値 ID で本人を確認できないため自動移行しません。切り替え後は旧接続用の環境変数は不要です。旧データは旧環境の保存期限に従って削除してください。

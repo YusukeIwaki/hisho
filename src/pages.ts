@@ -9,16 +9,16 @@ const PRIVACY = `
 
 <h2>What Hisho receives</h2>
 <ul>
-<li><strong>Your GitHub login.</strong> When you sign in, GitHub tells Hisho which account you are. Hisho asks GitHub for nothing else about you and does not keep the token GitHub issues during sign-in.</li>
-<li><strong>Content of your repositories' issues and pull requests.</strong> For repositories where you installed the HishoApp GitHub App, Hisho reads open issues and pull requests, their comments, diffs, and public facts about their authors, and passes them to the AI tool you connected so that it can judge them. It also reads the repository's <code>hisho-rules.md</code>.</li>
+<li><strong>Your GitHub account ID and login.</strong> When you sign in, GitHub tells Hisho which account you are. Hisho asks GitHub for nothing else about you and does not keep the token GitHub issues during sign-in.</li>
+<li><strong>Content of your repositories' issues and pull requests.</strong> For public repositories where you installed the HishoApp GitHub App, Hisho reads open issues and pull requests, their comments, diffs, and public facts about their authors, and passes them to the AI tool you connected so that it can judge them. It also reads the repository's <code>hisho-rules.md</code>.</li>
 <li><strong>Verdicts from your AI tool.</strong> The verdict, a short reason, and the text to post.</li>
 </ul>
 
 <h2>What Hisho keeps</h2>
 <ul>
-<li><strong>An audit log, for 30 days.</strong> Each verdict applied: the GitHub login it was applied for, the repository, the issue or pull request number, title and author, the verdict and its reason, what was done on GitHub, and the comment posted. It is shown only to the account it was made for and is deleted after 30 days.</li>
+<li><strong>An audit log, for 30 days.</strong> Each verdict records the GitHub account ID, repository ID and login it was applied for, the repository, the issue or pull request number, title and author, the verdict and its reason, what was done on GitHub, and the comment posted. Hisho stores the log in PostgreSQL and shows it only to that account while it can still write to the public repository. Entries are hidden after 30 days. The server deletes expired rows at startup and hourly while running.</li>
 <li><strong>Server logs</strong> kept by the hosting provider for a limited time, which can include the same items.</li>
-<li><strong>Nothing else.</strong> Hisho has no user database. Sign-ins are held as signed tokens in your AI tool and as a cookie in your browser, not on the server. Issue and pull request content is read from GitHub when needed and is not stored.</li>
+<li><strong>Client connections.</strong> Hisho stores your GitHub ID, client name and identifiers, renewal counter and expiry in PostgreSQL. Connections expire after 30 days without renewal. Hisho also stores temporary identifiers and hashes to prevent repeated requests. Tokens stay in your AI tool or browser.</li>
 </ul>
 
 <h2>What is made public</h2>
@@ -33,7 +33,7 @@ const PRIVACY = `
 <p>Hisho does not sell data, show advertising, or use data to train models.</p>
 
 <h2>Your choices</h2>
-<p>Uninstall the GitHub App from a repository and Hisho can no longer read or write there. Disconnect Hisho in your AI tool to end its access to the tools. To have audit log entries about you removed before they expire, open an issue at ${CONTACT}.</p>
+<p>Uninstall the GitHub App from a repository and Hisho can no longer read or write there. Use <a href="/tasks">Disconnect</a> to revoke a connection. To have audit log entries about you removed before they expire, open an issue at ${CONTACT}.</p>
 
 <h2>Changes and contact</h2>
 <p>Changes to this page appear here with a new date. Questions: ${CONTACT}.</p>`;

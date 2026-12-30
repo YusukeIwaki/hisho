@@ -46,6 +46,7 @@ export class GitHub {
   private async request(method: string, path: string, body?: unknown, accept = "application/vnd.github+json", raw = false): Promise<any> {
     const response = await fetch(`https://api.github.com${path}`, {
       method,
+      redirect: "manual",
       headers: {
         Authorization: `Bearer ${this.token}`,
         Accept: accept,
@@ -56,6 +57,7 @@ export class GitHub {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await response.text();
+    if (response.status >= 300 && response.status < 400) throw new GitHubError(404, "Moved");
     if (!response.ok) throw new GitHubError(response.status, text.slice(0, 300));
     if (raw || !(response.headers.get("content-type") ?? "").includes("json")) return text;
     return text ? JSON.parse(text) : null;
@@ -69,6 +71,12 @@ export function appJwt(appId: string, privateKeyPem: string, now = Date.now()): 
   const signedPart = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ iat: seconds - 60, exp: seconds + 540, iss: appId })}`;
   const signature = createSign("RSA-SHA256").update(signedPart).sign(privateKeyPem, "base64url");
   return `${signedPart}.${signature}`;
+}
+
+export function publicRepo(repository: any, repo: string): boolean {
+  return repository?.private === false && repository.visibility === "public" && repository.archived === false
+    && Number.isSafeInteger(repository.id) && repository.id > 0
+    && repository.full_name?.toLowerCase() === repo.toLowerCase();
 }
 
 /** The GitHub App: finds where it is installed and hands out a client for each repository. */
@@ -90,9 +98,10 @@ export class App {
   async repositories(): Promise<{ repo: string; github: GitHub }[]> {
     const found: { repo: string; github: GitHub }[] = [];
     for (const installation of await this.asApp().list("/app/installations")) {
+      if (installation.suspended_at) continue;
       const github = await this.forInstallation(installation.id);
       for (const repository of await github.list("/installation/repositories", {}, "repositories")) {
-        if (!repository.archived) found.push({ repo: repository.full_name, github });
+        if (publicRepo(repository, repository.full_name)) found.push({ repo: repository.full_name, github });
       }
     }
     return found;

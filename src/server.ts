@@ -1,10 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { Auth, escapeHtml, page } from "./auth.ts";
+import { PostgresState } from "./state.ts";
+import { Auth, type User, escapeHtml, page } from "./auth.ts";
 import { SERVER_INSTRUCTIONS } from "./briefing.ts";
 import { Config, VERDICTS } from "./config.ts";
-import { ClickHouseAuditLog, MemoryAuditLog, type AuditEntry } from "./audit.ts";
+import type { AuditEntry } from "./audit.ts";
 import { Desk, Refusal } from "./desk.ts";
 import { staticPage } from "./pages.ts";
 import { App, GitHubError } from "./github.ts";
@@ -18,19 +19,19 @@ async function answer(work: () => Promise<string>): Promise<ToolResult> {
     return { content: [{ type: "text", text: await work() }] };
   } catch (error) {
     if (!(error instanceof Refusal || error instanceof GitHubError)) throw error;
-    const notInstalled = error instanceof GitHubError && error.status === 404;
-    const text = notInstalled ? "Not found. hisho is not installed on that repository, you do not have write access to it, or the number does not exist there." : error.message;
+    const notInstalled = error instanceof GitHubError && [403, 404].includes(error.status);
+    const text = notInstalled ? "Not found. hisho is not installed on that repository, you do not have write access to it, or the number does not exist there." : error instanceof GitHubError ? "GitHub request failed. Try again later." : error.message;
     return { content: [{ type: "text", text }], isError: true };
   }
 }
 
 /** The tools, bound to the GitHub user who signed in: they reach only what that user maintains. */
-function mcpServer(desk: Desk, user: string): McpServer {
+function mcpServer(desk: Desk, user: User): McpServer {
   const server = new McpServer({ name: "hisho", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
 
   server.registerTool("list_pending", {
     title: "List what needs a first-pass check",
-    description: "Lists the open issues and pull requests, across every repository you maintain that hisho is installed on, that need a first-pass check now.",
+    description: "Lists the open issues and pull requests, across every public repository you maintain that hisho is installed on, that need a first-pass check now.",
     annotations: { title: "List what needs a first-pass check", readOnlyHint: true },
   }, () => answer(() => desk.pending(user)));
 
@@ -85,28 +86,28 @@ export function createHandler(auth: Auth, desk: Desk, challenge: string | null =
     if (oauth) return oauth;
     if (url.pathname === "/tasks" && request.method === "GET") {
       const viewer = auth.browserLogin(request);
-      return viewer ? tasksPage(viewer, await desk.recent(viewer)) : auth.startBrowserSignIn("/tasks");
+      return viewer ? tasksPage(viewer.login, await desk.recent(viewer), await auth.connections(viewer)) : auth.startBrowserSignIn("/tasks");
     }
     if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
 
     const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1] ?? null;
-    const login = auth.loginFor(token);
+    const login = await auth.loginFor(token);
     if (!login) {
       const challenge = `Bearer resource_metadata="${auth.resourceMetadataUrl}"${token ? ', error="invalid_token"' : ""}`;
       return new Response("Unauthorized", { status: 401, headers: { "WWW-Authenticate": challenge } });
     }
 
-    // No sessions: each request gets a fresh server, so any instance can answer and a restart loses nothing.
+    // Each HTTP request gets a fresh MCP transport.
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await mcpServer(desk, login).connect(transport);
-    return transport.handleRequest(request, { authInfo: { token: token!, clientId: login, scopes: [] } });
+    return transport.handleRequest(request, { authInfo: { token: token!, clientId: String(login.id), scopes: [] } });
   };
 }
 
 const VERDICT_WORDS: Record<string, string> = { ready: "Ready", needs_author: "Asked the author", out_of_policy: "Outside policy" };
 
 /** What hisho did for the person looking. Titles, reasons and comments quote strangers, so everything is escaped. */
-function tasksPage(viewer: string, entries: AuditEntry[]): Response {
+function tasksPage(viewer: string, entries: AuditEntry[], connections: string): Response {
   const cell = "padding:.6rem .75rem .6rem 0";
   const rows = entries.map((entry) => `
     <tr style="vertical-align:top;border-top:1px solid #ddd">
@@ -121,7 +122,7 @@ function tasksPage(viewer: string, entries: AuditEntry[]): Response {
         ${entry.comment ? `<blockquote style="margin:.4rem 0 0;padding-left:.75rem;border-left:3px solid #ddd;font-size:.9rem">${escapeHtml(entry.comment)}</blockquote>` : ""}
       </td>
     </tr>`).join("");
-  const who = `<p>What hisho did on behalf of <strong>${escapeHtml(viewer)}</strong>, newest first. Times are UTC.</p>`;
+  const who = `<p>What hisho did on behalf of <strong>${escapeHtml(viewer)}</strong>, newest first. Times are UTC.</p>${connections}`;
   return page("What hisho did recently", entries.length
     ? `${who}<table style="border-collapse:collapse;width:100%">${rows}</table>`
     : `${who}<p>Nothing yet.</p>`, 200, "60rem");
@@ -137,17 +138,18 @@ if (import.meta.main) {
   const config = Config.load();
   const publicUrl = required("HISHO_PUBLIC_URL").replace(/\/+$/, "");
   const app = new App(required("HISHO_APP_ID"), required("HISHO_PRIVATE_KEY").replace(/\\n/g, "\n"));
-  const auth = new Auth(config, new Signer(required("HISHO_SIGNING_SECRET")), {
+  const signer = new Signer(required("HISHO_SIGNING_SECRET"));
+  const state = await PostgresState.open(required("DATABASE_URL"));
+  const auth = new Auth(config, signer, {
     publicUrl,
     githubClientId: required("HISHO_GITHUB_CLIENT_ID"),
     githubClientSecret: required("HISHO_GITHUB_CLIENT_SECRET"),
-  });
-  const clickhouseUrl = process.env.HISHO_CLICKHOUSE_URL;
-  const audit = clickhouseUrl
-    ? new ClickHouseAuditLog(clickhouseUrl, process.env.HISHO_CLICKHOUSE_USER ?? "default", process.env.HISHO_CLICKHOUSE_PASSWORD ?? "")
-    : new MemoryAuditLog();
-  if (!clickhouseUrl) console.warn("HISHO_CLICKHOUSE_URL is not set: the audit log is kept in memory and lost on restart.");
-  const handler = createHandler(auth, new Desk(config, app, audit), config.openaiAppsChallenge);
+  }, state);
+  // Expire old entries even when no one is running a check.
+  setInterval(() => {
+    state.audit.purgeExpired().catch(error => console.error("Audit cleanup failed", error));
+  }, 3_600_000).unref();
+  const handler = createHandler(auth, new Desk(config, app, signer, state, state.audit), config.openaiAppsChallenge);
 
   const server = Bun.serve({
     port: Number(process.env.PORT ?? 3000),

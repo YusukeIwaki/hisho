@@ -51,11 +51,8 @@ export class Reply {
     };
   }
 
-  /**
-   * The comment goes last. If anything before it fails, no marker has been
-   * written and the item simply shows up as pending again.
-   */
-  async carryOut(github: GitHub, item: Item, plan: Plan): Promise<void> {
+  /** Record the verdict before assigning, so a failed comment leaves the item pending. */
+  async carryOut(github: GitHub, item: Item, plan: Plan): Promise<boolean> {
     const base = `/repos/${item.repo}/issues/${item.number}`;
     for (const label of plan.labelsToRemove) {
       try {
@@ -65,9 +62,16 @@ export class Reply {
       }
     }
     if (plan.labelsToAdd.length) await github.post(`${base}/labels`, { labels: plan.labelsToAdd });
-    if (plan.assignees.length) await github.post(`${base}/assignees`, { assignees: plan.assignees });
     if (plan.markerUpdate) await github.patch(`/repos/${item.repo}/issues/comments/${plan.markerUpdate.commentId}`, { body: plan.markerUpdate.body });
     if (plan.comment) await github.post(`${base}/comments`, { body: plan.comment });
+    if (plan.assignees.length) {
+      try {
+        await github.post(`${base}/assignees`, { assignees: plan.assignees });
+      } catch {
+        return false;
+      }
+    }
+    return true;
   }
 
   private commentText(verdict: Verdict, marker: Marker, last: boolean): string {

@@ -1,6 +1,13 @@
 import { createHash } from "node:crypto";
 import type { Config } from "./config.ts";
 import type { Signer } from "./signed.ts";
+import type { State } from "./state.ts";
+
+export interface User { id: number; login: string }
+
+function validUser(user: User | undefined): user is User {
+  return !!user && Number.isSafeInteger(user.id) && user.id > 0 && typeof user.login === "string" && !!user.login;
+}
 
 export interface AuthOptions {
   /** Where this server is reachable from outside, without a trailing slash. */
@@ -8,12 +15,13 @@ export interface AuthOptions {
   /** The GitHub App's own client ID and secret, used for "sign in with GitHub". */
   githubClientId: string;
   githubClientSecret: string;
-  /** Turns the code GitHub hands back into the login of whoever signed in. Replaceable in tests. */
-  identify?: (code: string) => Promise<string>;
+  /** Turns the code GitHub hands back into the identity of whoever signed in. Replaceable in tests. */
+  identify?: (code: string) => Promise<User>;
 }
 
 const SESSION_LIFETIME = 7 * 86_400;
 const SESSION_COOKIE = "hisho_session";
+const MCP_COOKIE = "hisho_connect";
 const LOGIN_COOKIE = "hisho_login";
 const ACCESS_LIFETIME = 3600;
 const REFRESH_LIFETIME = 30 * 86_400;
@@ -45,25 +53,41 @@ const digest = (text: string) => createHash("sha256").update(text).digest("base6
  * pressed the approve button for that client. The token says who they are and
  * nothing more: what they may see and do is decided per repository, by the desk.
  *
- * Nothing is stored: registrations, codes and tokens are all signed values.
+ * Signed tokens reference revocable grants. Codes are consumed once.
  * Changing the signing secret revokes every one of them at once.
  */
 export class Auth {
-  private readonly identify: (code: string) => Promise<string>;
+  private readonly identify: (code: string) => Promise<User>;
 
-  constructor(private readonly config: Config, private readonly signer: Signer, private readonly options: AuthOptions) {
+  constructor(private readonly config: Config, private readonly signer: Signer, private readonly options: AuthOptions, private readonly state: State) {
     this.identify = options.identify ?? ((code) => this.identifyWithGitHub(code));
   }
 
-  /** The login behind a bearer token, or null when the token is not acceptable. */
-  loginFor(token: string | null): string | null {
-    const access = this.signer.verify<{ sub: string }>("access", token);
-    return access?.sub ?? null;
+  async loginFor(token: string | null): Promise<User | null> {
+    const access = this.signer.verify<{ user: User; grant: string }>("access", token);
+    return validUser(access?.user) && await this.state.active(access.grant, access.user.id) ? access.user : null;
   }
 
-  /** The login of whoever is signed in to the web pages in this browser, or null. */
-  browserLogin(request: Request): string | null {
-    return this.signer.verify<{ sub: string }>("session", cookie(request, SESSION_COOKIE))?.sub ?? null;
+  browserLogin(request: Request): User | null {
+    const session = this.signer.verify<{ user: User }>("session", cookie(request, SESSION_COOKIE));
+    return validUser(session?.user) ? session.user : null;
+  }
+
+  async connections(user: User): Promise<string> {
+    return (await this.state.connections(user.id)).map(({id, name}) => {
+      const ticket = this.signer.sign("disconnect", { actor: user.id, id }, 600);
+      return `<form method="post" action="/disconnect"><input type="hidden" name="ticket" value="${ticket}">
+        <button>Disconnect ${escapeHtml(name)}</button></form>`;
+    }).join("");
+  }
+
+  private async disconnect(request: Request) {
+    const user = this.browserLogin(request);
+    const form = await request.formData().catch(() => null);
+    const ticket = this.signer.verify<{actor: number; id: string}>("disconnect", form?.get("ticket")?.toString());
+    if (!user || !ticket || ticket.actor !== user.id) return new Response("Forbidden", { status: 403 });
+    await this.state.revoke(ticket.id, user.id);
+    return new Response(null, { status: 303, headers: { Location: "/tasks" } });
   }
 
   /**
@@ -90,15 +114,16 @@ export class Auth {
     if (!code || digest(cookie(request, LOGIN_COOKIE) ?? "") !== browser.nonce) {
       return page("Sign-in expired", "<p>Open the page again to sign in.</p>", 400);
     }
-    let login: string;
+    let user: User;
     try {
-      login = await this.identify(code);
+      user = await this.identify(code);
+      if (!validUser(user)) throw new Error("Missing GitHub identity");
     } catch (error) {
       console.warn(`GitHub sign-in failed: ${error}`);
       return page("Sign-in failed", "<p>GitHub did not confirm who you are. Open the page again to sign in.</p>", 502);
     }
     const headers = new Headers({ Location: browser.return_to.startsWith("/") && !browser.return_to.startsWith("//") ? browser.return_to : "/tasks" });
-    headers.append("Set-Cookie", setCookie(SESSION_COOKIE, this.signer.sign("session", { sub: login }, SESSION_LIFETIME), SESSION_LIFETIME));
+    headers.append("Set-Cookie", setCookie(SESSION_COOKIE, this.signer.sign("session", { user }, SESSION_LIFETIME), SESSION_LIFETIME));
     headers.append("Set-Cookie", setCookie(LOGIN_COOKIE, "", 0));
     return new Response(null, { status: 302, headers });
   }
@@ -132,6 +157,7 @@ export class Auth {
           code_challenge_methods_supported: ["S256"],
           token_endpoint_auth_methods_supported: ["none"],
         });
+      case "POST /disconnect": return this.disconnect(request);
       case "POST /oauth/register": return this.register(request);
       case "GET /oauth/authorize": return this.authorize(url);
       case "GET /oauth/github/callback": return this.githubCallback(request, url);
@@ -189,15 +215,20 @@ export class Auth {
     if (query.get("response_type") !== "code") return back("unsupported_response_type");
     if (!query.get("code_challenge") || query.get("code_challenge_method") !== "S256") return back("invalid_request");
 
+    const nonce = crypto.randomUUID();
     const pending = this.signer.sign("pending", {
+      browser: digest(nonce),
       client: digest(clientId), name: client.name, redirect_uri: redirectUri,
       state: query.get("state"), challenge: query.get("code_challenge"),
     }, 600);
-    return Response.redirect(withQuery("https://github.com/login/oauth/authorize", {
+    const location = withQuery("https://github.com/login/oauth/authorize", {
       client_id: this.options.githubClientId,
       redirect_uri: `${this.options.publicUrl}/oauth/github/callback`,
       state: pending,
-    }), 302);
+    });
+    return new Response(null, { status: 302, headers: {
+      Location: location, "Set-Cookie": setCookie(MCP_COOKIE, nonce, 600), "Cache-Control": "no-store",
+    } });
   }
 
   /** Back from GitHub, knowing who signed in. They get a page that asks, and nothing else yet. */
@@ -207,22 +238,23 @@ export class Auth {
 
     const pending = this.signer.verify<Record<string, any>>("pending", url.searchParams.get("state"));
     const code = url.searchParams.get("code");
-    if (!pending || !code) return page("Sign-in expired", "<p>Start again from the app you were connecting.</p>", 400);
+    if (!pending || !code || pending.browser !== digest(cookie(request, MCP_COOKIE) ?? "")) return page("Sign-in expired", "<p>Start again from the app you were connecting.</p>", 400);
 
-    let login: string;
+    let user: User;
     try {
-      login = await this.identify(code);
+      user = await this.identify(code);
+      if (!validUser(user)) throw new Error("Missing GitHub identity");
     } catch (error) {
       console.warn(`GitHub sign-in failed: ${error}`);
       return page("Sign-in failed", "<p>GitHub did not confirm who you are. Start again from the app you were connecting.</p>", 502);
     }
 
     const { kind: _kind, exp: _exp, ...asked } = pending;
-    const consent = this.signer.sign("consent", { ...asked, sub: login }, 300);
+    const consent = this.signer.sign("consent", { ...asked, user, nonce: crypto.randomUUID() }, 300);
     const host = new URL(pending.redirect_uri).host;
     return page("Connect to hisho?", `
-      <p>Signed in as <strong>${escapeHtml(login)}</strong>.</p>
-      <p><strong>${escapeHtml(pending.name)}</strong> is asking to act as hisho on the repositories you maintain: to read pending issues and pull requests there and to post hisho's comments, labels and assignments.</p>
+      <p>Signed in as <strong>${escapeHtml(user.login)}</strong>.</p>
+      <p><strong>${escapeHtml(pending.name)}</strong> is asking to act as hisho on the public repositories you maintain: to read pending issues and pull requests there and to post hisho's comments, labels and assignments.</p>
       <p>After you approve, you will be sent to <strong>${escapeHtml(host)}</strong>. If you did not start this from that app just now, close this page.</p>
       <form method="post" action="/oauth/approve"><input type="hidden" name="consent" value="${escapeHtml(consent)}">
       <button style="font-size:1rem;padding:.5rem 1.25rem">Approve</button></form>`);
@@ -231,9 +263,12 @@ export class Auth {
   /** They pressed the button. The client gets its one-time code. */
   private async approve(request: Request): Promise<Response> {
     const consent = this.signer.verify<Record<string, any>>("consent", (await request.formData().catch(() => null))?.get("consent")?.toString());
-    if (!consent) return page("Approval expired", "<p>Start again from the app you were connecting.</p>", 400);
+    if (!consent || !validUser(consent.user) || consent.browser !== digest(cookie(request, MCP_COOKIE) ?? "")
+        || !await this.state.once(`consent:${consent.nonce}`, consent.exp * 1000)) {
+      return page("Approval expired", "<p>Start again from the app you were connecting.</p>", 400);
+    }
 
-    const code = this.signer.sign("code", { client: consent.client, redirect_uri: consent.redirect_uri, challenge: consent.challenge, sub: consent.sub }, 120);
+    const code = this.signer.sign("code", { client: consent.client, redirect_uri: consent.redirect_uri, challenge: consent.challenge, user: consent.user, name: consent.name, nonce: consent.nonce }, 120);
     return Response.redirect(withQuery(consent.redirect_uri, { code, state: consent.state }), 303);
   }
 
@@ -243,31 +278,42 @@ export class Auth {
       ? await request.json().catch(() => ({})) as Record<string, string>
       : Object.fromEntries([...(await request.formData().catch(() => new FormData()))].map(([key, value]) => [key, String(value)]));
 
+    if (!form || typeof form !== "object" || Object.values(form).some(value => typeof value !== "string")) {
+      return oauthError("invalid_request", "Expected string fields.");
+    }
     if (form.grant_type === "authorization_code") {
-      const code = this.signer.verify<Record<string, string>>("code", form.code);
+      const code = this.signer.verify<{client: string; name: string; nonce: string; user: User; exp: number; redirect_uri: string; challenge: string}>("code", form.code);
       const valid = code
         && code.client === digest(form.client_id ?? "")
         && code.redirect_uri === form.redirect_uri
         && code.challenge === digest(form.code_verifier ?? "");
-      return valid ? this.issue(code.sub!) : oauthError("invalid_grant", "The authorization code is invalid or expired.");
+      if (!valid || !validUser(code.user) || !await this.state.once(`code:${code.nonce}`, code.exp * 1000)) {
+        return oauthError("invalid_grant", "The authorization code is invalid or expired.");
+      }
+      const grant = await this.state.grant(code.user.id, code.client, code.name, Date.now() + REFRESH_LIFETIME * 1000);
+      return this.issue(code.user, grant, code.client, 0);
     }
     if (form.grant_type === "refresh_token") {
-      const refresh = this.signer.verify<{ sub: string }>("refresh", form.refresh_token);
-      return refresh ? this.issue(refresh.sub) : oauthError("invalid_grant", "The refresh token is invalid or expired.");
+      const refresh = this.signer.verify<{ user: User; grant: string; client: string; generation: number }>("refresh", form.refresh_token);
+      if (!refresh || !validUser(refresh.user) || refresh.client !== digest(form.client_id ?? "")
+          || !await this.state.rotate(refresh.grant, refresh.client, refresh.generation, Date.now() + REFRESH_LIFETIME * 1000)) {
+        return oauthError("invalid_grant", "The refresh token is invalid or expired.");
+      }
+      return this.issue(refresh.user, refresh.grant, refresh.client, refresh.generation + 1);
     }
     return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token.");
   }
 
-  private issue(login: string): Response {
+  private issue(user: User, grant: string, client: string, generation: number): Response {
     return json({
-      access_token: this.signer.sign("access", { sub: login }, ACCESS_LIFETIME),
+      access_token: this.signer.sign("access", { user, grant, generation }, ACCESS_LIFETIME),
       token_type: "Bearer",
       expires_in: ACCESS_LIFETIME,
-      refresh_token: this.signer.sign("refresh", { sub: login }, REFRESH_LIFETIME),
+      refresh_token: this.signer.sign("refresh", { user, grant, client, generation }, REFRESH_LIFETIME),
     });
   }
 
-  private async identifyWithGitHub(code: string): Promise<string> {
+  private async identifyWithGitHub(code: string): Promise<User> {
     const exchange = await fetch("https://github.com/login/oauth/access_token", {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json" },
@@ -278,7 +324,8 @@ export class Auth {
 
     const user = await fetch("https://api.github.com/user", { headers: { Authorization: `Bearer ${token}`, "User-Agent": "hisho" } });
     if (!user.ok) throw new Error(`GitHub /user answered ${user.status}`);
-    return (await user.json() as { login: string }).login;
+    const { id, login } = await user.json() as User;
+    return { id, login };
   }
 }
 

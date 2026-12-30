@@ -1,3 +1,5 @@
+import type { State } from "../src/state.ts";
+import { MemoryState, MemoryAuditLog } from "./memory-state.ts";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -6,9 +8,8 @@ import { Config } from "../src/config.ts";
 import { Desk, type Installations } from "../src/desk.ts";
 import { createHandler } from "../src/server.ts";
 import { Signer } from "../src/signed.ts";
-import { MemoryAuditLog, type AuditLog } from "../src/audit.ts";
+import type { AuditLog } from "../src/audit.ts";
 import { BOT, issue, maintainerComment } from "./helpers.ts";
-import { ClickHouseAuditLog } from "../src/audit.ts";
 
 const BASE = "https://hisho.test";
 const REDIRECT = "https://chatgpt.com/connector/callback";
@@ -17,36 +18,54 @@ const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 const settings = Bun.YAML.parse(readFileSync("config.yml", "utf8")) as Record<string, unknown>;
 
 /** A stand-in for GitHub holding one open issue. It records everything written to it. */
-function fakeGitHub(comments: any[] = [], rules: string | null = null, permission = "admin") {
+function fakeGitHub(comments: any[] = [], rules: string | null = null, permission = "admin", id = 1) {
+  const repository = { id: 10, full_name: "o/r", private: false, visibility: "public", archived: false };
+  const collaborator = { permission, user: { id } };
+  const current = issue() as any;
+  const queries: string[] = [];
+  const failures = new Set<string>();
   const written: { method: string; path: string; body?: any }[] = [];
-  const read = async (path: string) => {
-    if (path.endsWith("/permission")) return { permission };
+  const read = async (path: string, params?: any, accept?: string) => {
+    if (accept === "application/vnd.github.diff") return "sample diff";
+    if (path === "/repos/o/r") return repository;
+    if (path.endsWith("/reviews") || path.endsWith("/files")) return [];
+    if (path.endsWith("/pulls/1")) return { head: { sha: current.sha } };
+    if (path.endsWith("/permission")) return collaborator;
     if (path.endsWith("/comments")) return comments;
-    if (path.startsWith("/search/issues")) return { total_count: 0, items: [] };
+    if (path.startsWith("/search/issues")) {
+      queries.push(params.q);
+      return { total_count: 0, items: [] };
+    }
     if (path.startsWith("/users/")) return { created_at: "2020-01-01T00:00:00Z" };
-    if (path.endsWith("/issues")) return [issue()];
-    return issue();
+    if (path.endsWith("/issues")) return [current];
+    return current;
   };
-  const write = (method: string) => async (path: string, body?: any) => { written.push({ method, path, body }); };
-  return { written, file: async () => rules, get: read, list: read, post: write("POST"), patch: write("PATCH"), delete: write("DELETE") };
+  const write = (method: string) => async (path: string, body?: any) => {
+    if (failures.has(path.split("/").pop()!)) throw new Error("offline");
+    written.push({ method, path, body });
+  };
+  return { written, repository, collaborator, current, queries, comments, failures, file: async () => rules, get: read, list: read, post: write("POST"), patch: write("PATCH"), delete: write("DELETE") };
 }
 
-function setUp(options: { dryRun?: boolean; signedInAs?: string; comments?: any[]; rules?: string; permission?: string; audit?: AuditLog } = {}) {
+function setUp(options: { dryRun?: boolean; signedInAs?: string; id?: number; state?: State; comments?: any[]; rules?: string; permission?: string; audit?: AuditLog } = {}) {
   const config = new Config({ ...settings, dry_run: options.dryRun ?? true });
-  const github = fakeGitHub(options.comments, options.rules ?? null, options.permission);
+  const id = options.id ?? (options.signedInAs ? 2 : 1);
+  const github = fakeGitHub(options.comments, options.rules ?? null, options.permission, id);
+  const signer = new Signer("s".repeat(40));
+  const state = options.state ?? new MemoryState();
   const installations = {
     botLogin: async () => BOT,
     repositories: async () => [{ repo: "o/r", github }],
     forRepo: async () => github,
   } as unknown as Installations;
-  const auth = new Auth(config, new Signer("s".repeat(40)), {
+  const auth = new Auth(config, signer, {
     publicUrl: BASE, githubClientId: "gh-client", githubClientSecret: "gh-secret",
-    identify: async () => options.signedInAs ?? "YusukeIwaki",
-  });
-  const handle = createHandler(auth, new Desk(config, installations, options.audit));
+    identify: async () => ({ id, login: options.signedInAs ?? "YusukeIwaki" }),
+  }, state);
+  const handle = createHandler(auth, new Desk(config, installations, signer, state, options.audit ?? new MemoryAuditLog()));
   const send = (path: string, init?: RequestInit) => handle(new Request(`${BASE}${path}`, init));
   const form = (fields: Record<string, string>): RequestInit => ({ method: "POST", body: new URLSearchParams(fields) });
-  return { github, send, form };
+  return { github, send, form, connectCookie: "" };
 }
 
 type Site = ReturnType<typeof setUp>;
@@ -56,17 +75,20 @@ async function register(site: Site, redirectUri = REDIRECT) {
 }
 
 /** Walks the sign-in as far as the page GitHub sends the browser back to. */
-async function signIn(site: Site, clientId: string) {
+async function signIn(site: Site, clientId: string, sameBrowser = true) {
   const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: REDIRECT, state: "client-state", code_challenge: CHALLENGE, code_challenge_method: "S256" });
   const toGitHub = await site.send(`/oauth/authorize?${query}`);
   const state = new URL(toGitHub.headers.get("location")!).searchParams.get("state")!;
-  return site.send(`/oauth/github/callback?${new URLSearchParams({ code: "from-github", state })}`);
+  site.connectCookie = toGitHub.headers.getSetCookie()[0]!.split(";")[0]!;
+  return site.send(`/oauth/github/callback?${new URLSearchParams({ code: "from-github", state })}`, {
+    headers: { cookie: sameBrowser ? site.connectCookie : "" },
+  });
 }
 
 /** Presses the approve button and returns the code the client is given. */
 async function approve(site: Site, consentPage: Response) {
   const consent = (await consentPage.text()).match(/name="consent" value="([^"]+)"/)![1]!;
-  const back = new URL((await site.send("/oauth/approve", site.form({ consent }))).headers.get("location")!);
+  const back = new URL((await site.send("/oauth/approve", { ...site.form({ consent }), headers: { cookie: site.connectCookie } })).headers.get("location")!);
   return { code: back.searchParams.get("code")!, state: back.searchParams.get("state"), host: back.host };
 }
 
@@ -88,6 +110,11 @@ async function mcp(site: Site, token: string, method: string, params: unknown = 
 
 const callTool = async (site: Site, token: string, name: string, args: unknown = {}) =>
   (await mcp(site, token, "tools/call", { name, arguments: args })).content[0].text as string;
+
+async function getTicket(site: Site, token: string) {
+  const briefing = await callTool(site, token, "get_item", { repo: "o/r", number: 1 });
+  return briefing.match(/^Ticket: (.+)$/m)![1]!;
+}
 
 describe("connecting", () => {
   test("without a token the MCP endpoint points to the sign-in", async () => {
@@ -112,26 +139,9 @@ describe("connecting", () => {
 
   test("a refresh token gives a new access token", async () => {
     const site = setUp();
-    const { refresh_token: refreshToken } = await connect(site);
-    const renewed = await (await site.send("/oauth/token", site.form({ grant_type: "refresh_token", refresh_token: refreshToken }))).json() as { access_token: string };
+    const { clientId, refresh_token: refreshToken } = await connect(site);
+    const renewed = await (await site.send("/oauth/token", site.form({ grant_type: "refresh_token", client_id: clientId, refresh_token: refreshToken }))).json() as { access_token: string };
     expect((await mcp(site, renewed.access_token, "tools/list")).tools).toHaveLength(4);
-  });
-});
-
-describe("the audit log in ClickHouse", () => {
-  test("waits for a database that is not reachable yet", async () => {
-    const probe = Bun.serve({ port: 0, fetch: () => new Response("") });
-    const port = probe.port;
-    await probe.stop(true);
-    const log = new ClickHouseAuditLog(`http://127.0.0.1:${port}`, "u", "p");
-    const asked = log.recent("someone", 5);
-    await Bun.sleep(700);
-    const late = Bun.serve({ port, fetch: () => new Response("") });
-    try {
-      expect(await asked).toEqual([]);
-    } finally {
-      await late.stop(true);
-    }
   });
 });
 
@@ -164,10 +174,31 @@ describe("what hisho did recently", () => {
   /** Has hisho apply one verdict for whoever is signed in, then opens the tasks page as them. */
   async function tasksAfterOneVerdict(site: Site) {
     const { access_token: token } = await connect(site);
-    await callTool(site, token, "submit_result", { ...ask, ticket: new Date().toISOString() });
+    await callTool(site, token, "submit_result", { ...ask, ticket: await getTicket(site, token) });
     const back = await browserSignIn(site);
     return { token, back, text: await (await site.send("/tasks", { headers: { cookie: cookies(back) } })).text() };
   }
+
+  test("only the owner can disconnect a grant on the tasks page", async () => {
+    const state = new MemoryState();
+    const site = setUp({ state });
+    const { token, back, text } = await tasksAfterOneVerdict(site);
+    const ticket = text.match(/name="ticket" value="([^"]+)"/)![1]!;
+    const disconnect = (s: Site, cookie: string) => s.send("/disconnect", { ...s.form({ ticket }), headers: { cookie } });
+    const other = setUp({ state, id: 42 });
+    expect((await disconnect(other, cookies(await browserSignIn(other)))).status).toBe(403);
+    expect((await mcp(site, token, "tools/list")).tools).toHaveLength(4);
+    expect((await disconnect(site, cookies(back))).status).toBe(303);
+    expect((await site.send("/mcp", { headers: { Authorization: `Bearer ${token}` } })).status).toBe(401);
+  });
+
+  test("the browser hides history after the repository becomes private", async () => {
+    const site = setUp();
+    const { back } = await tasksAfterOneVerdict(site);
+    site.github.repository.visibility = "private";
+    const page = await site.send("/tasks", { headers: { cookie: cookies(back) } });
+    expect(await page.text()).not.toContain("How did you run into this?");
+  });
 
   test("the tasks page sends a visitor to GitHub first", async () => {
     const response = await setUp().send("/tasks");
@@ -179,9 +210,9 @@ describe("what hisho did recently", () => {
     const audit = new MemoryAuditLog();
     const site = setUp({ dryRun: false, audit });
     const { access_token: token } = await connect(site);
-    await callTool(site, token, "submit_result", { ...ask, ticket: new Date().toISOString() });
+    await callTool(site, token, "submit_result", { ...ask, ticket: await getTicket(site, token) });
 
-    const [entry] = await audit.recent("yusukeiwaki");
+    const [entry] = await audit.recent(1);
     expect(entry).toMatchObject({
       actor: "YusukeIwaki", repo: "o/r", number: 1, kind: "issue", author: "someone", verdict: "needs_author",
       reason: "No account of their own use.", comment: "How did you run into this?", dryRun: false,
@@ -193,11 +224,11 @@ describe("what hisho did recently", () => {
     const audit = new MemoryAuditLog();
     const site = setUp({ dryRun: true, audit });
     const { access_token: token } = await connect(site);
-    await callTool(site, token, "submit_result", { ...ask, ticket: new Date().toISOString() });
-    expect((await audit.recent("YusukeIwaki"))[0]!.dryRun).toBe(true);
+    await callTool(site, token, "submit_result", { ...ask, ticket: await getTicket(site, token) });
+    expect((await audit.recent(1))[0]!.dryRun).toBe(true);
   });
 
-  test("after signing in, the page shows it without asking GitHub again", async () => {
+  test("after signing in, the page shows it after confirming repository access", async () => {
     const site = setUp({ dryRun: false });
     const { back, text } = await tasksAfterOneVerdict(site);
     expect(back.headers.get("location")).toBe("/tasks");
@@ -220,7 +251,7 @@ describe("what hisho did recently", () => {
     const broken = { record: async () => { throw new Error("down"); }, recent: async () => [] };
     const site = setUp({ dryRun: false, audit: broken });
     const { access_token: token } = await connect(site);
-    expect(await callTool(site, token, "submit_result", { ...ask, ticket: new Date().toISOString() })).toStartWith("Done on o/r#1");
+    expect(await callTool(site, token, "submit_result", { ...ask, ticket: await getTicket(site, token) })).toStartWith("Done on o/r#1");
   });
 
   test("a sign-in started in another browser cannot be finished here", async () => {
@@ -266,7 +297,7 @@ describe("keeping everyone else out", () => {
   test("a ready item is assigned to the maintainer who ran the check", async () => {
     const site = setUp({ dryRun: false, signedInAs: "co-maintainer", permission: "write" });
     const { access_token: token } = await connect(site);
-    await callTool(site, token, "submit_result", { repo: "o/r", number: 1, ticket: new Date().toISOString(), verdict: "ready", reason: "r", message_to_author: "", note_for_maintainer: "Looks real." });
+    await callTool(site, token, "submit_result", { repo: "o/r", number: 1, ticket: await getTicket(site, token), verdict: "ready", reason: "r", message_to_author: "", note_for_maintainer: "Looks real." });
     expect(site.github.written.find((call) => call.path.endsWith("/assignees"))?.body).toEqual({ assignees: ["co-maintainer"] });
   });
 
@@ -312,7 +343,7 @@ describe("keeping everyone else out", () => {
 
   test("a refresh token cannot be used as an access token", async () => {
     const site = setUp();
-    const { refresh_token: refreshToken } = await connect(site);
+    const { clientId, refresh_token: refreshToken } = await connect(site);
     const response = await site.send("/mcp", { method: "POST", headers: { Authorization: `Bearer ${refreshToken}` } });
     expect(response.status).toBe(401);
   });
@@ -382,4 +413,183 @@ describe("the tools", () => {
     expect(result).toContain("message_to_author is required");
     expect(site.github.written).toEqual([]);
   });
+});
+
+describe("public repositories and signed decisions", () => {
+  const ask = { repo: "o/r", number: 1, verdict: "needs_author", reason: "unclear", message_to_author: "Which version?", note_for_maintainer: "" };
+
+  test.each(["private", "internal", "unknown", "archived", "renamed", "permission", "identity"])(
+    "%s change blocks listing, direct reads and submission", async change => {
+      const site = setUp({ dryRun: false, signedInAs: "o" });
+      const { access_token: token } = await connect(site);
+      const ticket = await getTicket(site, token);
+      const { repository, collaborator } = site.github;
+      if (change === "permission") collaborator.permission = "read";
+      else if (change === "identity") collaborator.user.id++;
+      else if (change === "archived") repository.archived = true;
+      else if (change === "renamed") repository.full_name = "other/r";
+      else if (change === "private") repository.private = true;
+      else repository.visibility = change;
+      expect(await callTool(site, token, "list_pending")).toStartWith("Nothing");
+      expect(await callTool(site, token, "get_item", { repo: "o/r", number: 1 })).toStartWith("Not found");
+      expect(await callTool(site, token, "submit_result", { ...ask, ticket })).toStartWith("Not found");
+      expect(site.github.written).toEqual([]);
+      expect(site.github.queries).toHaveLength(4);
+    });
+
+  test("every author search is restricted to public repositories", async () => {
+    const site = setUp();
+    await getTicket(site, (await connect(site)).access_token);
+    expect(site.github.queries).toHaveLength(4);
+    for (const q of site.github.queries) expect(q).toStartWith("is:public ");
+  });
+
+  test("history follows numeric user and repository IDs and current permissions", async () => {
+    const audit = new MemoryAuditLog();
+    const site = setUp({ audit });
+    const { access_token: token } = await connect(site);
+    await callTool(site, token, "submit_result", { ...ask, ticket: await getTicket(site, token) });
+    const history = async (s: Site) => callTool(s, (await connect(s)).access_token, "list_recent");
+    expect(await history(setUp({ audit, id: 2 }))).not.toContain("Which version?");
+    expect(await history(setUp({ audit, id: 1, signedInAs: "new-name" }))).toContain("Which version?");
+    site.github.repository.private = true;
+    expect(await history(site)).not.toContain("Which version?");
+    site.github.repository.private = false;
+    site.github.collaborator.permission = "read";
+    expect(await history(site)).not.toContain("Which version?");
+    site.github.collaborator.permission = "admin";
+    site.github.repository.id++;
+    expect(await history(site)).not.toContain("Which version?");
+  });
+
+  test.each(["body", "head", "reply", "repository", "timestamp", "actor"])("refuses mismatched ticket (%s)", async change => {
+    const site = setUp({ dryRun: false });
+    const { access_token: token } = await connect(site);
+    if (change === "head") Object.assign(site.github.current, { pull_request: {}, sha: "before" });
+    let ticket = await getTicket(site, token);
+    if (change === "body") site.github.current.body = "updated";
+    if (change === "head") site.github.current.sha = "after";
+    if (change === "reply") site.github.comments.push({ body: "more details", user: { login: "someone" } });
+    if (change === "repository") site.github.repository.id++;
+    if (change === "timestamp") ticket = new Date().toISOString();
+    if (change === "actor") {
+      const other = setUp({ id: 2 });
+      ticket = await getTicket(other, (await connect(other)).access_token);
+    }
+    expect(await callTool(site, token, "submit_result", { ...ask, ticket })).toContain("get_item again");
+    expect(site.github.written).toEqual([]);
+  });
+
+  test("two maintainers cannot submit the same snapshot twice", async () => {
+    const state = new MemoryState();
+    const sites = [setUp({ state, dryRun: false }), setUp({ state, dryRun: false, id: 2 })];
+    const submissions = await Promise.all(sites.map(async site => {
+      const { access_token: token } = await connect(site);
+      const ticket = await getTicket(site, token);
+      return () => callTool(site, token, "submit_result", { ...ask, ticket });
+    }));
+    const results = await Promise.all(submissions.map(send => send()));
+    expect(results.filter(r => r.startsWith("Done"))).toHaveLength(1);
+    expect(sites.flatMap(s => s.github.written).filter(w => w.path.endsWith("/comments"))).toHaveLength(1);
+    expect(await submissions[0]!()).not.toStartWith("Done");
+  });
+
+  test("a failed comment does not assign, and a failed assignment is reported and logged", async () => {
+    const site = setUp({ dryRun: false });
+    const { access_token: token } = await connect(site);
+    const ticket = await getTicket(site, token);
+    const ready = { ...ask, ticket, verdict: "ready", message_to_author: "", note_for_maintainer: "Clear report." };
+    site.github.failures.add("comments");
+    await callTool(site, token, "submit_result", ready);
+    expect(site.github.written.some(w => w.path.endsWith("/assignees"))).toBe(false);
+    site.github.failures.clear();
+    site.github.failures.add("assignees");
+    expect(await callTool(site, token, "submit_result", ready)).toContain("Assignment failed");
+    expect(await callTool(site, token, "list_recent")).toContain("Assignment failed");
+  });
+});
+
+describe("grant lifecycle", () => {
+  test("MCP sign-in and consent stay in the initiating browser", async () => {
+    const site = setUp();
+    const { client_id } = await (await register(site)).json() as { client_id: string };
+    expect((await signIn(site, client_id, false)).status).toBe(400);
+    const page = await signIn(site, client_id);
+    const consent = (await page.text()).match(/name="consent" value="([^"]+)"/)![1]!;
+    expect((await site.send("/oauth/approve", site.form({ consent }))).status).toBe(400);
+  });
+
+  test("a code is single use even with the same client and verifier", async () => {
+    const site = setUp();
+    const { clientId, code } = await connect(site);
+    const response = await site.send("/oauth/token", site.form({
+      grant_type: "authorization_code", code, client_id: clientId, redirect_uri: REDIRECT, code_verifier: VERIFIER,
+    }));
+    expect(response.status).toBe(400);
+  });
+
+  test("a refresh is client-bound and reuse revokes only that grant", async () => {
+    const site = setUp();
+    const first = await connect(site);
+    const other = await connect(site);
+    const renew = (client_id: string) => site.send("/oauth/token", site.form({
+      grant_type: "refresh_token", client_id, refresh_token: first.refresh_token,
+    }));
+    expect((await renew("other")).status).toBe(400);
+    const next = await (await renew(first.clientId)).json() as typeof first;
+    expect(next.refresh_token).not.toBe(first.refresh_token);
+    expect((await renew(first.clientId)).status).toBe(400);
+    const status = async (token: string) => (await site.send("/mcp", { headers: { Authorization: `Bearer ${token}` } })).status;
+    expect(await status(next.access_token)).toBe(401);
+    expect(await status(first.access_token)).toBe(401);
+    expect((await mcp(site, other.access_token, "tools/list")).tools).toHaveLength(4);
+  });
+});
+
+test.skipIf(!process.env.HISHO_TEST_DATABASE_URL)("OAuth grants work across server instances backed by PostgreSQL", async () => {
+  const { PostgresState } = await import("../src/state.ts");
+  const url = process.env.HISHO_TEST_DATABASE_URL!;
+  const first = await PostgresState.open(url);
+  const second = await PostgresState.open(url);
+  const id = Date.now();
+  try {
+    const issuer = setUp({ state: first, id });
+    const peer = setUp({ state: second, id });
+    const { access_token, refresh_token, clientId } = await connect(issuer);
+    expect((await mcp(peer, access_token, "tools/list")).tools).toHaveLength(4);
+    const form = issuer.form({ grant_type: "refresh_token", client_id: clientId, refresh_token });
+    expect((await peer.send("/oauth/token", form)).status).toBe(200);
+    expect((await issuer.send("/oauth/token", form)).status).toBe(400);
+    expect((await peer.send("/mcp", { headers: { Authorization: `Bearer ${access_token}` } })).status).toBe(401);
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+  }
+});
+
+test.skipIf(!process.env.HISHO_TEST_DATABASE_URL)("a verdict reaches list_recent on another PostgreSQL-backed server", async () => {
+  const { PostgresState } = await import("../src/state.ts");
+  const { SQL } = await import("bun");
+  const url = process.env.HISHO_TEST_DATABASE_URL!;
+  const db = new SQL(url);
+  const writer = await PostgresState.open(url);
+  const reader = await PostgresState.open(url);
+  const id = Date.now();
+  try {
+    const site = setUp({ id, state: writer, audit: writer.audit });
+    const peer = setUp({ id, state: reader, audit: reader.audit });
+    const { access_token: token } = await connect(site);
+    await callTool(site, token, "submit_result", {
+      repo: "o/r", number: 1, ticket: await getTicket(site, token), verdict: "needs_author",
+      reason: "Version missing", message_to_author: "Which version?", note_for_maintainer: "",
+    });
+    const text = await callTool(peer, token, "list_recent");
+    expect(text).toContain("Which version?");
+    expect(text).toContain("posted a comment");
+    peer.github.repository.private = true;
+    expect(await callTool(peer, token, "list_recent")).not.toContain("Which version?");
+  } finally {
+    await db`DELETE FROM hisho_audit_log WHERE actor_id = ${id}`;
+    await db`DELETE FROM hisho_grants WHERE actor = ${id}`;
+    await Promise.all([db.close(), writer.close(), reader.close()]);
+  }
 });
