@@ -16,5 +16,7 @@
     "issues",
     "pull-requests",
     "ai-policy"
-  ]
+  ],
+  "privacyPolicyUrl": "https://yusukeiwaki-hisho.up.railway.app/privacy",
+  "icon": "./.claude-plugin/icon.png"
 }
