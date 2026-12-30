@@ -39,4 +39,4 @@ oauth_redirect_hosts:
 
 # ChatGPT のプラグイン登録で、このホストの持ち主であることを示すための値です。
 # /.well-known/openai-apps-challenge でそのまま返します（秘密ではありません）。
-openai_apps_challenge: VBP_6zKVpfAu9W6Dpm_fW8muOtmWcQHj47zv_5GfYjE
+openai_apps_challenge: PDrqVkti3115c14Mz5AS6o-xqes95Uz1BChzi7XS8cY
