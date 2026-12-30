@@ -6,6 +6,7 @@ import { SERVER_INSTRUCTIONS } from "./briefing.ts";
 import { Config, VERDICTS } from "./config.ts";
 import { ClickHouseAuditLog, MemoryAuditLog, type AuditEntry } from "./audit.ts";
 import { Desk, Refusal } from "./desk.ts";
+import { staticPage } from "./pages.ts";
 import { App, GitHubError } from "./github.ts";
 import { Signer } from "./signed.ts";
 
@@ -74,6 +75,8 @@ export function createHandler(auth: Auth, desk: Desk): (request: Request) => Pro
   return async (request) => {
     const url = new URL(request.url);
     if (url.pathname === "/healthz") return new Response("ok");
+    const fixed = request.method === "GET" ? staticPage(url.pathname) : null;
+    if (fixed) return fixed;
 
     const oauth = await auth.handle(request);
     if (oauth) return oauth;

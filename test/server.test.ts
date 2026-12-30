@@ -117,6 +117,14 @@ describe("connecting", () => {
   });
 });
 
+describe("the public pages", () => {
+  test.each(["/privacy", "/terms"])("%s is readable without signing in", async (path) => {
+    const response = await setUp().send(path);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("Last updated");
+  });
+});
+
 describe("what hisho did recently", () => {
   const cookies = (response: Response) => response.headers.getSetCookie().map((line) => line.split(";")[0]).join("; ");
   const ask = { repo: "o/r", number: 1, verdict: "needs_author", reason: "No account of their own use.", message_to_author: "How did you run into this?", note_for_maintainer: "" };
