@@ -1,0 +1,12 @@
+{
+  "name": "hisho",
+  "description": "Hisho: a first-pass check of issues and pull requests for open source maintainers",
+  "owner": { "name": "Yusuke Iwaki" },
+  "plugins": [
+    {
+      "name": "hisho",
+      "source": "./plugins/hisho",
+      "description": "Set up and run Hisho: install the GitHub App, write a hisho-rules.md for your repository, and check new issues and pull requests by hand or on a schedule."
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "hisho": {
+      "type": "streamable-http",
+      "url": "https://yusukeiwaki-hisho.up.railway.app/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://yusukeiwaki-hisho.up.railway.app/oauth/authorize",
+            "tokenUrl": "https://yusukeiwaki-hisho.up.railway.app/oauth/token",
+            "client": {
+              "mode": "dcr",
+              "registrationUrl": "https://yusukeiwaki-hisho.up.railway.app/oauth/register"
+            }
+          }
+        }
+      }
+    }
+  }
+}

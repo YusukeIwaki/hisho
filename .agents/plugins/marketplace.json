@@ -1,0 +1,12 @@
+{
+  "name": "hisho",
+  "interface": { "displayName": "Hisho" },
+  "plugins": [
+    {
+      "name": "hisho",
+      "source": { "source": "local", "path": "./plugins/hisho" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -23,11 +23,28 @@ This repository is a small [MCP](https://modelcontextprotocol.io) server. It hol
 | `list_pending` | Lists the issues and pull requests that need a first-pass check now. |
 | `get_item` | Returns the policy, the submission and counted facts about its author. |
 | `submit_result` | Takes a verdict and a short text, then labels, assigns and comments as hisho. |
+| `list_recent` | Lists what hisho did for you recently, from its audit log. |
 
 The reading and judging is done by the maintainer's own AI agent, which connects on a schedule. The server contains no AI. It decides by fixed rules what needs a check, and it enforces the limits whatever the agent sends: the disclosure footer, at most two comments to an author, no mentions, nothing once the maintainer has stepped in.
 
 - Anyone can sign in with GitHub, and each client has to be approved by the person signing in. What they reach is decided per repository: only repositories the app is installed on and they can write to. A ready item is assigned to whoever ran the check.
-- There is no database and no scheduler. What hisho decided is stored as a hidden marker in its own comment, so it looks again only when the author replies, pushes or edits.
+- There is no scheduler, and nothing the check depends on is stored. What hisho decided is kept as a hidden marker in its own comment, so it looks again only when the author replies, pushes or edits. The only database is the audit log, which is written to and never read by the check.
+
+## Using it on your own repositories
+
+Installing the GitHub App does not start anything. You also connect the MCP server to your own AI tool, which does the judging. The plugin does that and walks you through the rest: writing a `hisho-rules.md` for your repository, trying one check, and putting the check on a schedule.
+
+**Claude** (desktop app or claude.ai): Customize > Plugins > Add > Add marketplace, enter `YusukeIwaki/hisho`, then add the Hisho plugin and connect "hisho" under its Connectors.
+
+**ChatGPT**: Plugins > Add ZIP file, with the zip made by `scripts/plugin-zip.sh`. A workspace admin can instead import this repository as a marketplace from the Admin Console (Plugins > Add > Import marketplace).
+
+The same plugin also installs in Claude Code (`/plugin marketplace add YusukeIwaki/hisho`) and Codex (`codex plugin marketplace add YusukeIwaki/hisho`).
+
+Then ask it to set up Hisho. The plugin has three skills: `setup`, `write-rules` and `check`.
+
+## What it did
+
+Every verdict hisho applies is written to an audit log: whose behalf it acted on, the repository, the verdict and the reason, what it did on GitHub and what it wrote. [/tasks](https://yusukeiwaki-hisho.up.railway.app/tasks) shows the newest entries to the person they were made for, after a GitHub sign-in. Nobody sees what was done for someone else. Entries are deleted after 30 days.
 
 ## Changing its behaviour
 
