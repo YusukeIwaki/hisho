@@ -1,6 +1,6 @@
 # hisho
 
-[HishoApp](https://github.com/apps/hishoapp) is a GitHub App that reads new issues and pull requests on a maintainer's public repositories before the maintainer does. (*Hisho* is Japanese for secretary.)
+[HishoApp](https://github.com/apps/hishoapp) is a GitHub App that reads new issues and pull requests on a maintainer's repositories before the maintainer does. (*Hisho* is Japanese for secretary.)
 
 It checks each one against the [AI policy](AI_POLICY.md) and then does one of three things:
 
@@ -16,7 +16,7 @@ If hisho commented on something you opened, the [policy](AI_POLICY.md) is the pa
 
 ## How it works
 
-This repository is a small [MCP](https://modelcontextprotocol.io) server. It holds the GitHub App's key and offers four tools:
+This repository is a small [MCP](https://modelcontextprotocol.io) server. It holds the GitHub App's key and offers three tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -27,12 +27,12 @@ This repository is a small [MCP](https://modelcontextprotocol.io) server. It hol
 
 The reading and judging is done by the maintainer's own AI agent, which connects on a schedule. The server contains no AI. It decides by fixed rules what needs a check, and it enforces the limits whatever the agent sends: the disclosure footer, at most two comments to an author, no mentions, nothing once the maintainer has stepped in.
 
-- Anyone can sign in with GitHub, and each client has to be approved by the person signing in. What they reach is decided per repository: only public, unarchived repositories the app is installed on and they can write to. A ready item is assigned to whoever ran the check.
-- Scheduling happens in the connected AI tool. What hisho decided is kept as a hidden marker in its own comment, so it looks again only when the author replies, pushes or edits. SQLite tracks revocable connections, single-use codes and duplicate submissions. The check never reads the audit log.
+- Anyone can sign in with GitHub, and each client has to be approved by the person signing in. What they reach is decided per repository: only repositories the app is installed on and they can write to. A ready item is assigned to whoever ran the check.
+- There is no scheduler, and nothing the check depends on is stored. What hisho decided is kept as a hidden marker in its own comment, so it looks again only when the author replies, pushes or edits. The only database is the audit log, which is written to and never read by the check.
 
 ## Using it on your own repositories
 
-Choose **Only select repositories** and select public repositories only. Hisho skips private and internal repositories and counts only public author activity. Installing the GitHub App does not start anything. You also connect the MCP server to your own AI tool, which does the judging. The plugin does that and walks you through the rest: writing a `hisho-rules.md` for your repository, trying one check, and putting the check on a schedule.
+Installing the GitHub App does not start anything. You also connect the MCP server to your own AI tool, which does the judging. The plugin does that and walks you through the rest: writing a `hisho-rules.md` for your repository, trying one check, and putting the check on a schedule.
 
 **Claude** (desktop app or claude.ai): Customize > Plugins > Add > Add marketplace, enter `YusukeIwaki/hisho`, then add the Hisho plugin and connect "hisho" under its Connectors.
 
@@ -44,7 +44,7 @@ Then ask it to set up Hisho. The plugin has three skills: `setup`, `write-rules`
 
 ## What it did
 
-Every verdict hisho applies is written to an audit log: whose behalf it acted on, the repository, the verdict and the reason, what it did on GitHub and what it wrote. [/tasks](https://yusukeiwaki-hisho.up.railway.app/tasks) shows the newest entries to the person they were made for, after a GitHub sign-in. You can disconnect individual clients there. History is limited to your GitHub account ID and public repositories where you still have write access. Entries are deleted after 30 days.
+Every verdict hisho applies is written to an audit log: whose behalf it acted on, the repository, the verdict and the reason, what it did on GitHub and what it wrote. [/tasks](https://yusukeiwaki-hisho.up.railway.app/tasks) shows the newest entries to the person they were made for, after a GitHub sign-in. Nobody sees what was done for someone else. Entries are deleted after 30 days.
 
 ## Changing its behaviour
 

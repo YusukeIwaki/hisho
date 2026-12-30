@@ -18,7 +18,7 @@ Installing the app or this plugin starts nothing by itself. Walk the user throug
 
 ## 1. Install the GitHub App (the user does this)
 
-Ask them to open https://github.com/apps/hishoapp and choose Only select repositories and install it on public repositories only. They choose the repositories; suggest starting with one.
+Ask them to open https://github.com/apps/hishoapp and install it on the repositories they want screened. They choose the repositories; suggest starting with one.
 
 If GitHub says the app cannot be installed on their account, the app is not public yet. Say so plainly and stop: nothing later will work.
 
@@ -34,7 +34,7 @@ Connecting opens a GitHub sign-in and then a Hisho page asking to approve this c
 - A list, or "Nothing needs a first-pass check": connected.
 - An authentication error: ask them to disconnect and connect again in the same place.
 
-Hisho shows a person only public repositories that have the app installed and that they can write to.
+Hisho shows a person only repositories that have the app installed and that they can write to.
 
 ## 3. Write the repository's rules
 

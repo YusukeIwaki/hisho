@@ -9,8 +9,6 @@ Hisho applies a general policy to every repository: [AI_POLICY.md](https://githu
 
 The file is public and contributors will read it. It is the maintainer's voice, so the maintainer decides every line. Your job is to find out what they actually do, write that down plainly, and show them where it would lead.
 
-Confirm the repository is public before reading it. Stop if visibility is unknown, internal or private.
-
 ## 1. Learn the project before asking anything
 
 - Read the README, CONTRIBUTING and any existing AI or contribution policy. Do not repeat or contradict a policy the project already has; refer to it.
