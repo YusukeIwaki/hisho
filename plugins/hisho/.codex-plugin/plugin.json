@@ -2,16 +2,30 @@
   "name": "hisho",
   "version": "0.1.0",
   "description": "First-pass check of new issues and pull requests against an AI policy, so an open source maintainer only reads the ones worth a person's time.",
-  "author": { "name": "Yusuke Iwaki", "url": "https://github.com/YusukeIwaki" },
+  "author": {
+    "name": "Yusuke Iwaki",
+    "url": "https://github.com/YusukeIwaki"
+  },
   "homepage": "https://github.com/YusukeIwaki/hisho",
   "repository": "https://github.com/YusukeIwaki/hisho",
-  "keywords": ["open-source", "maintainer", "triage", "issues", "pull-requests", "ai-policy"],
+  "license": "MIT",
+  "keywords": [
+    "open-source",
+    "maintainer",
+    "triage",
+    "issues",
+    "pull-requests",
+    "ai-policy"
+  ],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Hisho",
     "shortDescription": "A secretary for open source maintainers: reads new issues and pull requests first.",
     "category": "Productivity",
-    "capabilities": ["Read", "Write"]
+    "capabilities": [
+      "Read",
+      "Write"
+    ]
   }
 }
