@@ -1,8 +1,8 @@
 {
   "name": "monban",
   "displayName": "Monban",
-  "version": "0.2.0",
-  "description": "First-pass check of new issues and pull requests against an AI policy, so an open source maintainer only reads the ones worth a person's time.",
+  "version": "0.2.1",
+  "description": "First-pass check of new issues and pull requests against an AI policy, so an open source maintainer only reads the ones worth a person's time. Authors are told: each time Monban checks a submission, it posts a public comment on that issue or pull request saying an AI assistant did the first check, with a link to the policy it applied.",
   "author": {
     "name": "Yusuke Iwaki"
   },
