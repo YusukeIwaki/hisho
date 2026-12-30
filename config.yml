@@ -32,6 +32,8 @@ labels:
 policy_url: https://github.com/YusukeIwaki/hisho/blob/main/AI_POLICY.md
 
 # MCP クライアントとして接続を許すリダイレクト先のホスト。ここにないホストからの接続登録は拒否します。
-# 拒否したホスト名はサーバーのログに出るので、Codex 側のホストが違っていたらここに足してください。
+# 拒否したホスト名はサーバーのログに出るので、クライアント側のホストが違っていたらここに足してください。
 oauth_redirect_hosts:
+  - claude.ai     # Claude のコネクター（クラウドの定期タスクはこれを使います）
+  - claude.com
   - chatgpt.com
