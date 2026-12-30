@@ -43,7 +43,7 @@ function mcpServer(desk: Desk, user: User): McpServer {
 
   server.registerTool("get_item", {
     title: "Read one issue or pull request",
-    description: "Returns one issue or pull request as data: its description, the conversation on it, a pull request's changed files and diff, the issues it refers to with their conversation, and counted facts about its author. Also returns the ticket submit_result needs. The standard to judge it by comes from get_repository_rules_for_item.",
+    description: "Returns one issue or pull request as data: its description, the conversation on it, a pull request's changed files and diff, the issues it refers to with their conversation, and counted facts about its author. Also returns a ticket that identifies this reading of it.",
     inputSchema: {
       repo: z.string().describe("owner/name"),
       number: z.number().int().positive().describe("Issue or pull request number"),
