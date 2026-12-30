@@ -73,19 +73,12 @@ export class Reply {
     const { config } = this;
     const cc = config.notify === "assign" ? "" : ` cc @${config.maintainer}`;
     const body = marker.verdict === "ready"
-      ? `**First-pass check: ready for the maintainer.**${cc}\n\n${defuse(verdict.noteForMaintainer)}`
+      ? `Ready for review.${cc} ${defuse(verdict.noteForMaintainer)}`
       : defuse(verdict.messageToAuthor);
 
-    const footer = [
-      "I'm **hisho**, an automated assistant (an AI) doing a first-pass check for this repository. " +
-        "I'm not the maintainer and this is not a decision. " +
-        `What I check against: [AI policy](${config.policyUrl}).`,
-    ];
-    if (marker.verdict !== "ready") {
-      footer.push(last
-        ? "This is my last comment here. If you reply I will still read it, and hand this to the maintainer if it then meets the policy."
-        : "Reply here in your own words and I'll read it.");
-    }
+    // Kept to one line: the comment should read like a short note, but never like the maintainer wrote it.
+    const footer = [`hisho, an AI assistant doing the first check here, not the maintainer · [policy](${config.policyUrl})`];
+    if (marker.verdict !== "ready" && last) footer.push("· last comment from me, replies are still read");
     return [body, "---", `<sub>${footer.join(" ")}</sub>`, marker.toString()].join("\n\n");
   }
 }

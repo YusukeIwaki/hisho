@@ -14,7 +14,7 @@ describe("a ready verdict", () => {
 
   test("assigns the maintainer", () => expect(plan.assignees).toEqual(["YusukeIwaki"]));
   test("adds the ready label", () => expect(plan.labelsToAdd).toEqual(["hisho: ready"]));
-  test("leaves a note", () => expect(plan.comment).toContain("ready for the maintainer"));
+  test("leaves a note", () => expect(plan.comment).toContain("Ready for review."));
   test("mentions nobody", () => expect(plan.comment).not.toMatch(/@\w/));
   test("carries a marker", () => expect(plan.comment).toMatch(new RegExp(MARKER_PATTERN.source, "s")));
 });
@@ -25,7 +25,7 @@ describe("a question to the author", () => {
   test("assigns nobody", () => expect(plan.assignees).toEqual([]));
   test("adds the waiting label", () => expect(plan.labelsToAdd).toEqual(["hisho: waiting for author"]));
   test("asks the question", () => expect(plan.comment).toContain("How did you run into this?"));
-  test("says it comes from an AI", () => expect(plan.comment).toContain("automated assistant (an AI)"));
+  test("says it comes from an AI", () => expect(plan.comment).toContain("an AI assistant"));
   test("links the policy", () => expect(plan.comment).toContain(config.policyUrl));
   test("counts as one comment to the author", () => {
     expect(Marker.latest([comment(BOT, plan.comment!, undefined, "Bot")], BOT)!.authorComments).toBe(1);
@@ -35,7 +35,7 @@ describe("a question to the author", () => {
 describe("the limit on comments to the author", () => {
   test("the second comment says it is the last", () => {
     const plan = reply.plan(item(), verdict("needs_author", "One more thing."), previousWith(1), now);
-    expect(plan.comment).toContain("This is my last comment here");
+    expect(plan.comment).toContain("last comment from me");
   });
 
   test("past the limit, no comment is posted", () => {
