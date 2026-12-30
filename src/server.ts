@@ -1,9 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { Auth } from "./auth.ts";
+import { Auth, escapeHtml, page } from "./auth.ts";
 import { SERVER_INSTRUCTIONS } from "./briefing.ts";
 import { Config, VERDICTS } from "./config.ts";
+import { ClickHouseAuditLog, MemoryAuditLog, type AuditEntry } from "./audit.ts";
 import { Desk, Refusal } from "./desk.ts";
 import { App, GitHubError } from "./github.ts";
 import { Signer } from "./signed.ts";
@@ -31,6 +32,12 @@ function mcpServer(desk: Desk, user: string): McpServer {
     description: "Lists the open issues and pull requests, across every repository you maintain that hisho is installed on, that need a first-pass check now. Call this first.",
     annotations: { readOnlyHint: true },
   }, () => answer(() => desk.pending(user)));
+
+  server.registerTool("list_recent", {
+    title: "List what hisho did recently",
+    description: "Lists what hisho did for you recently, newest first: the repository, the verdict and why, what it did on GitHub and what it wrote. Read from hisho's audit log. For reporting only; it is not part of the check.",
+    annotations: { readOnlyHint: true },
+  }, () => answer(() => desk.recentText(user)));
 
   server.registerTool("get_item", {
     title: "Read one issue or pull request",
@@ -70,6 +77,10 @@ export function createHandler(auth: Auth, desk: Desk): (request: Request) => Pro
 
     const oauth = await auth.handle(request);
     if (oauth) return oauth;
+    if (url.pathname === "/tasks" && request.method === "GET") {
+      const viewer = auth.browserLogin(request);
+      return viewer ? tasksPage(viewer, await desk.recent(viewer)) : auth.startBrowserSignIn("/tasks");
+    }
     if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
 
     const token = request.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1] ?? null;
@@ -84,6 +95,30 @@ export function createHandler(auth: Auth, desk: Desk): (request: Request) => Pro
     await mcpServer(desk, login).connect(transport);
     return transport.handleRequest(request, { authInfo: { token: token!, clientId: login, scopes: [] } });
   };
+}
+
+const VERDICT_WORDS: Record<string, string> = { ready: "Ready", needs_author: "Asked the author", out_of_policy: "Outside policy" };
+
+/** What hisho did for the person looking. Titles, reasons and comments quote strangers, so everything is escaped. */
+function tasksPage(viewer: string, entries: AuditEntry[]): Response {
+  const cell = "padding:.6rem .75rem .6rem 0";
+  const rows = entries.map((entry) => `
+    <tr style="vertical-align:top;border-top:1px solid #ddd">
+      <td style="${cell};white-space:nowrap;color:#666">${escapeHtml(entry.at.toISOString().slice(0, 16).replace("T", " "))}</td>
+      <td style="${cell};white-space:nowrap">${escapeHtml(VERDICT_WORDS[entry.verdict] ?? entry.verdict)}${entry.dryRun ? '<div style="color:#666;font-size:.85rem">dry run</div>' : ""}</td>
+      <td style="padding:.6rem 0">
+        <a href="${escapeHtml(entry.url)}">${escapeHtml(`${entry.repo}#${entry.number}`)}</a>
+        ${escapeHtml(entry.title)}
+        <span style="color:#666">(${escapeHtml(`${entry.kind} by ${entry.author}`)})</span>
+        <div style="font-size:.9rem;color:#444">${escapeHtml(entry.reason)}</div>
+        <div style="font-size:.85rem;color:#666">${escapeHtml(entry.actions.join("; "))}</div>
+        ${entry.comment ? `<blockquote style="margin:.4rem 0 0;padding-left:.75rem;border-left:3px solid #ddd;font-size:.9rem">${escapeHtml(entry.comment)}</blockquote>` : ""}
+      </td>
+    </tr>`).join("");
+  const who = `<p>What hisho did on behalf of <strong>${escapeHtml(viewer)}</strong>, newest first. Times are UTC.</p>`;
+  return page("What hisho did recently", entries.length
+    ? `${who}<table style="border-collapse:collapse;width:100%">${rows}</table>`
+    : `${who}<p>Nothing yet.</p>`, 200, "60rem");
 }
 
 function required(name: string): string {
@@ -101,7 +136,12 @@ if (import.meta.main) {
     githubClientId: required("HISHO_GITHUB_CLIENT_ID"),
     githubClientSecret: required("HISHO_GITHUB_CLIENT_SECRET"),
   });
-  const handler = createHandler(auth, new Desk(config, app));
+  const clickhouseUrl = process.env.HISHO_CLICKHOUSE_URL;
+  const audit = clickhouseUrl
+    ? new ClickHouseAuditLog(clickhouseUrl, process.env.HISHO_CLICKHOUSE_USER ?? "default", process.env.HISHO_CLICKHOUSE_PASSWORD ?? "")
+    : new MemoryAuditLog();
+  if (!clickhouseUrl) console.warn("HISHO_CLICKHOUSE_URL is not set: the audit log is kept in memory and lost on restart.");
+  const handler = createHandler(auth, new Desk(config, app, audit));
 
   const server = Bun.serve({
     port: Number(process.env.PORT ?? 3000),

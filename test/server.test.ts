@@ -6,6 +6,7 @@ import { Config } from "../src/config.ts";
 import { Desk, type Installations } from "../src/desk.ts";
 import { createHandler } from "../src/server.ts";
 import { Signer } from "../src/signed.ts";
+import { MemoryAuditLog, type AuditLog } from "../src/audit.ts";
 import { BOT, issue, maintainerComment } from "./helpers.ts";
 
 const BASE = "https://hisho.test";
@@ -29,7 +30,7 @@ function fakeGitHub(comments: any[] = [], rules: string | null = null, permissio
   return { written, file: async () => rules, get: read, list: read, post: write("POST"), patch: write("PATCH"), delete: write("DELETE") };
 }
 
-function setUp(options: { dryRun?: boolean; signedInAs?: string; comments?: any[]; rules?: string; permission?: string } = {}) {
+function setUp(options: { dryRun?: boolean; signedInAs?: string; comments?: any[]; rules?: string; permission?: string; audit?: AuditLog } = {}) {
   const config = new Config({ ...settings, dry_run: options.dryRun ?? true });
   const github = fakeGitHub(options.comments, options.rules ?? null, options.permission);
   const installations = {
@@ -41,7 +42,7 @@ function setUp(options: { dryRun?: boolean; signedInAs?: string; comments?: any[
     publicUrl: BASE, githubClientId: "gh-client", githubClientSecret: "gh-secret",
     identify: async () => options.signedInAs ?? "YusukeIwaki",
   });
-  const handle = createHandler(auth, new Desk(config, installations));
+  const handle = createHandler(auth, new Desk(config, installations, options.audit));
   const send = (path: string, init?: RequestInit) => handle(new Request(`${BASE}${path}`, init));
   const form = (fields: Record<string, string>): RequestInit => ({ method: "POST", body: new URLSearchParams(fields) });
   return { github, send, form };
@@ -98,7 +99,7 @@ describe("connecting", () => {
     const site = setUp();
     const { access_token: token } = await connect(site);
     const tools = (await mcp(site, token, "tools/list")).tools.map((tool: any) => tool.name);
-    expect(tools).toEqual(["list_pending", "get_item", "submit_result"]);
+    expect(tools).toEqual(["list_pending", "list_recent", "get_item", "submit_result"]);
   });
 
   test("the client gets its own state back with the code", async () => {
@@ -112,7 +113,103 @@ describe("connecting", () => {
     const site = setUp();
     const { refresh_token: refreshToken } = await connect(site);
     const renewed = await (await site.send("/oauth/token", site.form({ grant_type: "refresh_token", refresh_token: refreshToken }))).json() as { access_token: string };
-    expect((await mcp(site, renewed.access_token, "tools/list")).tools).toHaveLength(3);
+    expect((await mcp(site, renewed.access_token, "tools/list")).tools).toHaveLength(4);
+  });
+});
+
+describe("what hisho did recently", () => {
+  const cookies = (response: Response) => response.headers.getSetCookie().map((line) => line.split(";")[0]).join("; ");
+  const ask = { repo: "o/r", number: 1, verdict: "needs_author", reason: "No account of their own use.", message_to_author: "How did you run into this?", note_for_maintainer: "" };
+
+  async function browserSignIn(site: Site) {
+    const toGitHub = await site.send("/tasks");
+    const state = new URL(toGitHub.headers.get("location")!).searchParams.get("state")!;
+    return site.send(`/oauth/github/callback?${new URLSearchParams({ code: "from-github", state })}`, { headers: { cookie: cookies(toGitHub) } });
+  }
+
+  /** Has hisho apply one verdict for whoever is signed in, then opens the tasks page as them. */
+  async function tasksAfterOneVerdict(site: Site) {
+    const { access_token: token } = await connect(site);
+    await callTool(site, token, "submit_result", { ...ask, ticket: new Date().toISOString() });
+    const back = await browserSignIn(site);
+    return { token, back, text: await (await site.send("/tasks", { headers: { cookie: cookies(back) } })).text() };
+  }
+
+  test("the tasks page sends a visitor to GitHub first", async () => {
+    const response = await setUp().send("/tasks");
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toStartWith("https://github.com/login/oauth/authorize");
+  });
+
+  test("a verdict is written down with who it was for, why, and what was done", async () => {
+    const audit = new MemoryAuditLog();
+    const site = setUp({ dryRun: false, audit });
+    const { access_token: token } = await connect(site);
+    await callTool(site, token, "submit_result", { ...ask, ticket: new Date().toISOString() });
+
+    const [entry] = await audit.recent("yusukeiwaki");
+    expect(entry).toMatchObject({
+      actor: "YusukeIwaki", repo: "o/r", number: 1, kind: "issue", author: "someone", verdict: "needs_author",
+      reason: "No account of their own use.", comment: "How did you run into this?", dryRun: false,
+      actions: ['added label "hisho: waiting for author"', "posted a comment"],
+    });
+  });
+
+  test("a dry run is written down as one", async () => {
+    const audit = new MemoryAuditLog();
+    const site = setUp({ dryRun: true, audit });
+    const { access_token: token } = await connect(site);
+    await callTool(site, token, "submit_result", { ...ask, ticket: new Date().toISOString() });
+    expect((await audit.recent("YusukeIwaki"))[0]!.dryRun).toBe(true);
+  });
+
+  test("after signing in, the page shows it without asking GitHub again", async () => {
+    const site = setUp({ dryRun: false });
+    const { back, text } = await tasksAfterOneVerdict(site);
+    expect(back.headers.get("location")).toBe("/tasks");
+    expect(text).toContain("Asked the author");
+    expect(text).toContain("No account of their own use.");
+    expect(text).toContain("How did you run into this?");
+    expect(text).not.toContain("hisho:v1");
+  });
+
+  test("nobody is shown what hisho did for someone else", async () => {
+    const audit = new MemoryAuditLog();
+    await tasksAfterOneVerdict(setUp({ dryRun: false, audit }));
+    const other = setUp({ signedInAs: "someone-else", audit });
+    const text = await (await other.send("/tasks", { headers: { cookie: cookies(await browserSignIn(other)) } })).text();
+    expect(text).toContain("Nothing yet.");
+    expect(text).not.toContain("How did you run into this?");
+  });
+
+  test("a verdict still goes through when the log cannot be reached", async () => {
+    const broken = { record: async () => { throw new Error("down"); }, recent: async () => [] };
+    const site = setUp({ dryRun: false, audit: broken });
+    const { access_token: token } = await connect(site);
+    expect(await callTool(site, token, "submit_result", { ...ask, ticket: new Date().toISOString() })).toStartWith("Done on o/r#1");
+  });
+
+  test("a sign-in started in another browser cannot be finished here", async () => {
+    const site = setUp();
+    const state = new URL((await site.send("/tasks")).headers.get("location")!).searchParams.get("state")!;
+    const back = await site.send(`/oauth/github/callback?${new URLSearchParams({ code: "from-github", state })}`);
+    expect(back.status).toBe(400);
+    expect(back.headers.getSetCookie()).toEqual([]);
+  });
+
+  test("an MCP token is not a browser session", async () => {
+    const site = setUp();
+    const { access_token: token } = await connect(site);
+    expect((await site.send("/tasks", { headers: { cookie: `hisho_session=${token}` } })).status).toBe(302);
+  });
+
+  test("list_recent tells an agent the same", async () => {
+    const site = setUp({ dryRun: false });
+    const { token } = await tasksAfterOneVerdict(site);
+    const text = await callTool(site, token, "list_recent");
+    expect(text).toContain("o/r #1 (issue by someone): needs_author");
+    expect(text).toContain("why: No account of their own use.");
+    expect(text).toContain("wrote: How did you run into this?");
   });
 });
 

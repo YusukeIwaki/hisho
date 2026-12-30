@@ -1,3 +1,4 @@
+import { MemoryAuditLog, type AuditEntry, type AuditLog } from "./audit.ts";
 import { briefingFor, RULES_FILE } from "./briefing.ts";
 import { VERDICTS, type Config, type VerdictName } from "./config.ts";
 import { Dossier } from "./dossier.ts";
@@ -40,7 +41,30 @@ const NOT_YOURS = "Not found. hisho is not installed on that repository, you do 
 export class Desk {
   private readonly access = new Map<string, { allowed: boolean; until: number }>();
 
-  constructor(private readonly config: Config, private readonly app: Installations) {}
+  constructor(
+    private readonly config: Config,
+    private readonly app: Installations,
+    private readonly audit: AuditLog = new MemoryAuditLog(),
+  ) {}
+
+  /** What hisho did for this user, newest first. Read from the audit log, not from GitHub. */
+  recent(user: string, limit = 50): Promise<AuditEntry[]> {
+    return this.audit.recent(user, limit);
+  }
+
+  /** The same, as text for an agent. */
+  async recentText(user: string): Promise<string> {
+    const entries = await this.recent(user);
+    if (!entries.length) return "hisho has not done anything for you yet.";
+    return entries.map((entry) => [
+      `- ${entry.at.toISOString()} ${entry.repo} #${entry.number} (${entry.kind} by ${entry.author}): ${entry.verdict}${entry.dryRun ? " (dry run)" : ""}`,
+      `  ${entry.title}`,
+      `  why: ${entry.reason.replace(/\s+/g, " ")}`,
+      `  did: ${entry.actions.join("; ")}`,
+      ...(entry.comment ? [`  wrote: ${entry.comment.replace(/\s+/g, " ")}`] : []),
+      `  ${entry.url}`,
+    ].join("\n")).join("\n");
+  }
 
   /** Whether the user maintains the repository: its owner, or anyone GitHub lets write to it. */
   private async maintains(github: GitHub, repo: string, user: string): Promise<boolean> {
@@ -122,6 +146,12 @@ export class Desk {
     const plan = reply.plan(item, submission, decision.previous, checkedAt);
     if (!this.config.dryRun) await reply.carryOut(github, item, plan);
     console.log(`${item.ref} for ${user}: ${plan.verdict}${this.config.dryRun ? " (dry run)" : ""} - ${submission.reason}`);
+    // GitHub has already been written to, so a log that cannot be reached must not turn this into a failure.
+    await this.audit.record({
+      at: new Date(), actor: user, repo: item.repo, number: item.number, kind: item.kind, title: item.title, author: item.author,
+      verdict: plan.verdict, reason: submission.reason, actions: steps(plan), url: item.url, dryRun: this.config.dryRun,
+      comment: (plan.comment ?? "").replace(MARKER_PATTERN, "").split("\n---\n")[0]!.trim(),
+    }).catch((error) => console.error(`audit log: ${item.ref} for ${user} was not recorded: ${error}`));
     return describe(item, plan, this.config.dryRun);
   }
 
@@ -141,16 +171,20 @@ export class Desk {
   }
 }
 
-function describe(item: Item, plan: Plan, dryRun: boolean): string {
-  const steps = [
+/** What a plan does on GitHub, one phrase per action. */
+function steps(plan: Plan): string[] {
+  return [
     ...(plan.assignees.length ? [`assigned ${plan.assignees.join(", ")}`] : []),
     ...(plan.labelsToAdd.length ? [`added label "${plan.labelsToAdd.join('", "')}"`] : []),
     ...(plan.labelsToRemove.length ? [`removed label "${plan.labelsToRemove.join('", "')}"`] : []),
-    plan.comment ? "posted the comment below" : "posted no comment (the limit for this item is reached)",
+    plan.comment ? "posted a comment" : "posted no comment (the limit for this item is reached)",
   ];
+}
+
+function describe(item: Item, plan: Plan, dryRun: boolean): string {
   const heading = dryRun
     ? `Dry run: nothing was written. With dry_run off, hisho would have done this on ${item.ref}:`
     : `Done on ${item.ref}:`;
   const comment = plan.comment ? `\n\n${plan.comment.replace(MARKER_PATTERN, "").trim()}` : "";
-  return `${heading} ${steps.join("; ")}.${comment}`;
+  return `${heading} ${steps(plan).join("; ")}.${comment}`;
 }

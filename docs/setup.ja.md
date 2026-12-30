@@ -47,6 +47,8 @@ App の設定画面の「Install App」から、hisho に見てほしいリポ�
 | `HISHO_GITHUB_CLIENT_ID` | Client ID |
 | `HISHO_GITHUB_CLIENT_SECRET` | Client secret |
 | `HISHO_SIGNING_SECRET` | 下のコマンドで作った乱数 |
+| `HISHO_CLICKHOUSE_URL` | 監査ログを書く ClickHouse の HTTP の URL（例: `http://clickhouse.railway.internal:8123`）。省くとメモリ上にだけ記録し、再起動で消えます |
+| `HISHO_CLICKHOUSE_USER` / `HISHO_CLICKHOUSE_PASSWORD` | ClickHouse のユーザーとパスワード |
 
 ```bash
 openssl rand -base64 48

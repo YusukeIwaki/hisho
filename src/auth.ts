@@ -12,6 +12,9 @@ export interface AuthOptions {
   identify?: (code: string) => Promise<string>;
 }
 
+const SESSION_LIFETIME = 7 * 86_400;
+const SESSION_COOKIE = "hisho_session";
+const LOGIN_COOKIE = "hisho_login";
 const ACCESS_LIFETIME = 3600;
 const REFRESH_LIFETIME = 30 * 86_400;
 const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
@@ -24,13 +27,13 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 
 const oauthError = (error: string, description: string, status = 400) => json({ error, error_description: description }, status);
 
-const escapeHtml = (text: string) =>
+export const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
-const page = (title: string, body: string, status = 200) =>
+export const page = (title: string, body: string, status = 200, width = "32rem") =>
   new Response(
     `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>` +
-      `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.6"><h1>${escapeHtml(title)}</h1>${body}`,
+      `<body style="font-family:system-ui,sans-serif;max-width:${width};margin:4rem auto;padding:0 1rem;line-height:1.6"><h1>${escapeHtml(title)}</h1>${body}`,
     { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'" } },
   );
 
@@ -56,6 +59,48 @@ export class Auth {
   loginFor(token: string | null): string | null {
     const access = this.signer.verify<{ sub: string }>("access", token);
     return access?.sub ?? null;
+  }
+
+  /** The login of whoever is signed in to the web pages in this browser, or null. */
+  browserLogin(request: Request): string | null {
+    return this.signer.verify<{ sub: string }>("session", cookie(request, SESSION_COOKIE))?.sub ?? null;
+  }
+
+  /**
+   * Sends a browser to GitHub to sign in, and back to `returnTo` afterwards.
+   * The sign-in is tied to this browser by a cookie, so a link made elsewhere cannot finish it.
+   */
+  startBrowserSignIn(returnTo: string): Response {
+    const nonce = crypto.randomUUID();
+    const state = this.signer.sign("browser", { nonce: digest(nonce), return_to: returnTo }, 600);
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: withQuery("https://github.com/login/oauth/authorize", {
+          client_id: this.options.githubClientId,
+          redirect_uri: `${this.options.publicUrl}/oauth/github/callback`,
+          state,
+        }),
+        "Set-Cookie": setCookie(LOGIN_COOKIE, nonce, 600),
+      },
+    });
+  }
+
+  private async finishBrowserSignIn(request: Request, browser: { nonce: string; return_to: string }, code: string | null): Promise<Response> {
+    if (!code || digest(cookie(request, LOGIN_COOKIE) ?? "") !== browser.nonce) {
+      return page("Sign-in expired", "<p>Open the page again to sign in.</p>", 400);
+    }
+    let login: string;
+    try {
+      login = await this.identify(code);
+    } catch (error) {
+      console.warn(`GitHub sign-in failed: ${error}`);
+      return page("Sign-in failed", "<p>GitHub did not confirm who you are. Open the page again to sign in.</p>", 502);
+    }
+    const headers = new Headers({ Location: browser.return_to.startsWith("/") && !browser.return_to.startsWith("//") ? browser.return_to : "/tasks" });
+    headers.append("Set-Cookie", setCookie(SESSION_COOKIE, this.signer.sign("session", { sub: login }, SESSION_LIFETIME), SESSION_LIFETIME));
+    headers.append("Set-Cookie", setCookie(LOGIN_COOKIE, "", 0));
+    return new Response(null, { status: 302, headers });
   }
 
   get resourceUrl(): string { return `${this.options.publicUrl}/mcp`; }
@@ -89,7 +134,7 @@ export class Auth {
         });
       case "POST /oauth/register": return this.register(request);
       case "GET /oauth/authorize": return this.authorize(url);
-      case "GET /oauth/github/callback": return this.githubCallback(url);
+      case "GET /oauth/github/callback": return this.githubCallback(request, url);
       case "POST /oauth/approve": return this.approve(request);
       case "POST /oauth/token": return this.token(request);
       default: return null;
@@ -156,7 +201,10 @@ export class Auth {
   }
 
   /** Back from GitHub, knowing who signed in. They get a page that asks, and nothing else yet. */
-  private async githubCallback(url: URL): Promise<Response> {
+  private async githubCallback(request: Request, url: URL): Promise<Response> {
+    const browser = this.signer.verify<{ nonce: string; return_to: string }>("browser", url.searchParams.get("state"));
+    if (browser) return this.finishBrowserSignIn(request, browser, url.searchParams.get("code"));
+
     const pending = this.signer.verify<Record<string, any>>("pending", url.searchParams.get("state"));
     const code = url.searchParams.get("code");
     if (!pending || !code) return page("Sign-in expired", "<p>Start again from the app you were connecting.</p>", 400);
@@ -169,8 +217,8 @@ export class Auth {
       return page("Sign-in failed", "<p>GitHub did not confirm who you are. Start again from the app you were connecting.</p>", 502);
     }
 
-    const { kind: _kind, exp: _exp, ...request } = pending;
-    const consent = this.signer.sign("consent", { ...request, sub: login }, 300);
+    const { kind: _kind, exp: _exp, ...asked } = pending;
+    const consent = this.signer.sign("consent", { ...asked, sub: login }, 300);
     const host = new URL(pending.redirect_uri).host;
     return page("Connect to hisho?", `
       <p>Signed in as <strong>${escapeHtml(login)}</strong>.</p>
@@ -232,6 +280,18 @@ export class Auth {
     if (!user.ok) throw new Error(`GitHub /user answered ${user.status}`);
     return (await user.json() as { login: string }).login;
   }
+}
+
+function cookie(request: Request, name: string): string | null {
+  for (const part of (request.headers.get("cookie") ?? "").split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) return value.join("=");
+  }
+  return null;
+}
+
+function setCookie(name: string, value: string, maxAge: number): string {
+  return `${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
 }
 
 function withQuery(base: string, params: Record<string, string | null | undefined>): string {
