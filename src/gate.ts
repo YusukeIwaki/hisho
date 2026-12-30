@@ -10,7 +10,11 @@ export interface Decision {
 
 /** Decides, without any AI, whether an item needs a first-pass check right now. */
 export class Gate {
-  constructor(private readonly config: Config, private readonly botLogin: string) {}
+  /**
+   * `everyoneIsAStranger` is for the demo repository as the reviewer sees it: its sample submissions are
+   * written by the owner, and would otherwise all be passed over as a maintainer's own.
+   */
+  constructor(private readonly config: Config, private readonly botLogin: string, private readonly everyoneIsAStranger = false) {}
 
   decide(item: Item): Decision {
     const standBack = this.standBackReason(item);
@@ -28,7 +32,7 @@ export class Gate {
   standBackReasonFromIssue(item: Item): string | null {
     const { config } = this;
     if (item.authorIsBot) return "opened by a bot";
-    if (item.authorIsTrusted) return "opened by a maintainer or collaborator";
+    if (item.authorIsTrusted && !this.everyoneIsAStranger) return "opened by a maintainer or collaborator";
     if (config.trustedAuthors.includes(item.author.toLowerCase())) return "author is in trusted_authors";
     if (item.labelNames.includes(config.label("skip"))) return "has the skip label";
     if (item.isDraft) return "draft pull request";
@@ -40,6 +44,7 @@ export class Gate {
     const fromIssue = this.standBackReasonFromIssue(item);
     if (fromIssue) return fromIssue;
 
+    if (this.everyoneIsAStranger) return null;
     const tookPart = [...item.comments, ...item.reviews].some((entry) => isTrusted(entry.author_association));
     return tookPart ? "a maintainer has already taken part" : null;
   }

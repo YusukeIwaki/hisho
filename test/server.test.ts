@@ -47,8 +47,8 @@ function fakeGitHub(comments: any[] = [], rules: string | null = null, permissio
   return { written, repository, collaborator, current, queries, comments, failures, file: async () => rules, get: read, list: read, post: write("POST"), patch: write("PATCH"), delete: write("DELETE") };
 }
 
-function setUp(options: { dryRun?: boolean; signedInAs?: string; id?: number; state?: State; comments?: any[]; rules?: string; permission?: string; audit?: AuditLog } = {}) {
-  const config = new Config({ ...settings, dry_run: options.dryRun ?? true });
+function setUp(options: { dryRun?: boolean; signedInAs?: string; id?: number; state?: State; comments?: any[]; rules?: string; permission?: string; audit?: AuditLog; reviewerPassword?: string; reviewerRepo?: string } = {}) {
+  const config = new Config({ ...settings, dry_run: options.dryRun ?? true, reviewer_repo: options.reviewerRepo ?? "o/r" });
   const id = options.id ?? (options.signedInAs ? 2 : 1);
   const github = fakeGitHub(options.comments, options.rules ?? null, options.permission, id);
   const signer = new Signer("s".repeat(40));
@@ -61,6 +61,7 @@ function setUp(options: { dryRun?: boolean; signedInAs?: string; id?: number; st
   const auth = new Auth(config, signer, {
     publicUrl: BASE, githubClientId: "gh-client", githubClientSecret: "gh-secret",
     identify: async () => ({ id, login: options.signedInAs ?? "YusukeIwaki" }),
+    reviewerPassword: options.reviewerPassword,
   }, state);
   const handle = createHandler(auth, new Desk(config, installations, signer, state, options.audit ?? new MemoryAuditLog()));
   const send = (path: string, init?: RequestInit) => handle(new Request(`${BASE}${path}`, init));
@@ -592,4 +593,83 @@ test.skipIf(!process.env.MONBAN_TEST_DATABASE_URL)("a verdict reaches list_recen
     await db`DELETE FROM monban_grants WHERE actor = ${id}`;
     await Promise.all([db.close(), writer.close(), reader.close()]);
   }
+});
+
+describe("the reviewer sign-in", () => {
+  const PASSWORD = "a-reviewer-password-long-enough";
+  const credentials = (site: Site, password = PASSWORD) => site.send("/review", site.form({ username: "monban-reviewer", password }));
+
+  /** Signs in with the password, then connects a client in the same browser: GitHub is never involved. */
+  async function connectAsReviewer(site: Site) {
+    const session = (await credentials(site)).headers.getSetCookie()[0]!.split(";")[0]!;
+    const { client_id: clientId } = await (await register(site)).json() as { client_id: string };
+    const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: REDIRECT, state: "client-state", code_challenge: CHALLENGE, code_challenge_method: "S256" });
+    const consentPage = await site.send(`/oauth/authorize?${query}`, { headers: { cookie: session } });
+    site.connectCookie = consentPage.headers.getSetCookie()[0]!.split(";")[0]!;
+    const { code } = await approve(site, consentPage);
+    const tokens = await site.send("/oauth/token", site.form({ grant_type: "authorization_code", code, client_id: clientId, redirect_uri: REDIRECT, code_verifier: VERIFIER }));
+    return (await tokens.json() as { access_token: string }).access_token;
+  }
+
+  test("does not exist until a password is set", async () => {
+    expect((await setUp().send("/review")).status).toBe(404);
+    expect((await setUp({ reviewerPassword: "too-short" }).send("/review")).status).toBe(404);
+  });
+
+  test("a wrong password signs nobody in", async () => {
+    const response = await credentials(setUp({ reviewerPassword: PASSWORD }), "not-the-password");
+    expect([response.status, response.headers.getSetCookie()]).toEqual([401, []]);
+  });
+
+  test("after ten wrong attempts even the right password has to wait", async () => {
+    const site = setUp({ reviewerPassword: PASSWORD });
+    for (let attempt = 0; attempt < 10; attempt++) await credentials(site, "guess");
+    expect((await credentials(site)).status).toBe(429);
+  });
+
+  test("the reviewer connects without GitHub and is told which repository they reach", async () => {
+    const site = setUp({ reviewerPassword: PASSWORD });
+    const session = (await credentials(site)).headers.getSetCookie()[0]!.split(";")[0]!;
+    const { client_id: clientId } = await (await register(site)).json() as { client_id: string };
+    const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: REDIRECT, state: "s", code_challenge: CHALLENGE, code_challenge_method: "S256" });
+    const consentPage = await site.send(`/oauth/authorize?${query}`, { headers: { cookie: session } });
+    expect(consentPage.status).toBe(200);
+    const text = await consentPage.text();
+    expect(text).toContain("monban-reviewer");
+    expect(text).toContain("o/r");
+  });
+
+  test("the reviewer sees the demo repository, including what its owner wrote", async () => {
+    const site = setUp({ reviewerPassword: PASSWORD });
+    site.github.current.author_association = "OWNER";
+    expect(await callTool(site, await connectAsReviewer(site), "list_pending")).toContain("o/r #1");
+  });
+
+  test("a maintainer signed in with GitHub still passes over what the owner wrote there", async () => {
+    const site = setUp({ reviewerPassword: PASSWORD });
+    site.github.current.author_association = "OWNER";
+    expect(await callTool(site, (await connect(site)).access_token, "list_pending")).toBe("Nothing needs a first-pass check.");
+  });
+
+  test("the reviewer reaches no repository but the demo one", async () => {
+    const site = setUp({ reviewerPassword: PASSWORD, reviewerRepo: "o/demo" });
+    const token = await connectAsReviewer(site);
+    expect(await callTool(site, token, "list_pending")).toBe("Nothing needs a first-pass check.");
+    expect(await callTool(site, token, "get_item", { repo: "o/r", number: 1 })).toContain("Not found.");
+  });
+
+  test("a ready item in the demo repository is handed to its owner", async () => {
+    const site = setUp({ reviewerPassword: PASSWORD, dryRun: false });
+    const token = await connectAsReviewer(site);
+    await callTool(site, token, "submit_result", { repo: "o/r", number: 1, ticket: await getTicket(site, token), verdict: "ready", reason: "real user", message_to_author: "", note_for_maintainer: "A crash report." });
+    expect(site.github.written.find((call) => call.path.endsWith("/assignees"))?.body).toEqual({ assignees: ["o"] });
+  });
+
+  test("what the reviewer did is kept apart from what a maintainer did", async () => {
+    const site = setUp({ reviewerPassword: PASSWORD, dryRun: false });
+    const token = await connectAsReviewer(site);
+    await callTool(site, token, "submit_result", { repo: "o/r", number: 1, ticket: await getTicket(site, token), verdict: "ready", reason: "real user", message_to_author: "", note_for_maintainer: "A crash report." });
+    expect(await callTool(site, token, "list_recent")).toContain("o/r #1");
+    expect(await callTool(site, (await connect(site)).access_token, "list_recent")).toBe("monban has not done anything for you yet.");
+  });
 });

@@ -1,12 +1,20 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { Config } from "./config.ts";
 import type { Signer } from "./signed.ts";
 import type { State } from "./state.ts";
 
 export interface User { id: number; login: string }
 
+/**
+ * Whoever signed in with the reviewer password instead of with GitHub. Not a GitHub account:
+ * GitHub's IDs are positive, so this one can never be mistaken for a real person.
+ */
+export const REVIEWER: User = { id: -1, login: "monban-reviewer" };
+export const isReviewer = (user: User) => user.id === REVIEWER.id;
+
 function validUser(user: User | undefined): user is User {
-  return !!user && Number.isSafeInteger(user.id) && user.id > 0 && typeof user.login === "string" && !!user.login;
+  if (!user || typeof user.login !== "string" || !user.login) return false;
+  return user.id === REVIEWER.id ? user.login === REVIEWER.login : Number.isSafeInteger(user.id) && user.id > 0;
 }
 
 export interface AuthOptions {
@@ -17,9 +25,15 @@ export interface AuthOptions {
   githubClientSecret: string;
   /** Turns the code GitHub hands back into the identity of whoever signed in. Replaceable in tests. */
   identify?: (code: string) => Promise<User>;
+  /** Lets someone reviewing monban for an app directory sign in without a GitHub account. Off when unset. */
+  reviewerPassword?: string;
 }
 
 const SESSION_LIFETIME = 7 * 86_400;
+const REVIEWER_SESSION_LIFETIME = 12 * 3600;
+const REVIEWER_PASSWORD_MIN = 20;
+const REVIEWER_ATTEMPTS = 10;
+const REVIEWER_ATTEMPT_WINDOW_MS = 15 * 60_000;
 const SESSION_COOKIE = "monban_session";
 const MCP_COOKIE = "monban_connect";
 const LOGIN_COOKIE = "monban_login";
@@ -58,9 +72,58 @@ const digest = (text: string) => createHash("sha256").update(text).digest("base6
  */
 export class Auth {
   private readonly identify: (code: string) => Promise<User>;
+  private readonly reviewerPassword: string | null;
+  private failedReviewerSignIns: number[] = [];
 
   constructor(private readonly config: Config, private readonly signer: Signer, private readonly options: AuthOptions, private readonly state: State) {
     this.identify = options.identify ?? ((code) => this.identifyWithGitHub(code));
+    const password = options.reviewerPassword ?? "";
+    if (password && password.length < REVIEWER_PASSWORD_MIN) console.warn(`The reviewer password is shorter than ${REVIEWER_PASSWORD_MIN} characters, so the reviewer sign-in stays off.`);
+    this.reviewerPassword = config.reviewerRepo && password.length >= REVIEWER_PASSWORD_MIN ? password : null;
+  }
+
+  /**
+   * The reviewer's way in: a password instead of GitHub. Whoever knows it reaches one demo repository and nothing else,
+   * which the desk enforces. Wrong guesses are counted for everyone together, so guessing is slow from any number of places.
+   */
+  private async reviewerSignIn(request: Request): Promise<Response> {
+    if (!this.reviewerPassword) return new Response("Not found", { status: 404 });
+    const signedIn = this.browserLogin(request);
+    if (request.method === "GET") {
+      return signedIn && isReviewer(signedIn)
+        ? page("Signed in as the reviewer", `<p>You are signed in as <strong>${escapeHtml(REVIEWER.login)}</strong>, which reaches only <strong>${escapeHtml(this.config.reviewerRepo!)}</strong>.</p>
+            <p>Now connect monban from the app you are reviewing it in, in this browser. You will be asked to approve the connection.</p>`)
+        : this.reviewerForm();
+    }
+
+    const now = Date.now();
+    this.failedReviewerSignIns = this.failedReviewerSignIns.filter((at) => now - at < REVIEWER_ATTEMPT_WINDOW_MS);
+    if (this.failedReviewerSignIns.length >= REVIEWER_ATTEMPTS) return this.reviewerForm("Too many wrong attempts. Try again in 15 minutes.", 429);
+
+    const form = await request.formData().catch(() => null);
+    const same = (given: string, expected: string) => timingSafeEqual(createHash("sha256").update(given).digest(), createHash("sha256").update(expected).digest());
+    const nameOk = same(form?.get("username")?.toString() ?? "", REVIEWER.login);
+    const passwordOk = same(form?.get("password")?.toString() ?? "", this.reviewerPassword);
+    if (!nameOk || !passwordOk) {
+      this.failedReviewerSignIns.push(now);
+      return this.reviewerForm("That username and password do not match.", 401);
+    }
+    return new Response(null, { status: 303, headers: {
+      Location: "/review",
+      "Set-Cookie": setCookie(SESSION_COOKIE, this.signer.sign("session", { user: REVIEWER }, REVIEWER_SESSION_LIFETIME), REVIEWER_SESSION_LIFETIME),
+    } });
+  }
+
+  private reviewerForm(problem = "", status = 200): Response {
+    const field = "display:block;margin:.25rem 0 1rem;font-size:1rem;padding:.4rem;width:100%;box-sizing:border-box";
+    return page("Reviewer sign-in", `
+      <p>For people reviewing monban for an app directory. Everyone else signs in with GitHub, from the app they connect.</p>
+      ${problem ? `<p style="color:#b00020">${escapeHtml(problem)}</p>` : ""}
+      <form method="post" action="/review">
+        <label>Username<input name="username" autocomplete="username" style="${field}"></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" style="${field}"></label>
+        <button style="font-size:1rem;padding:.5rem 1.25rem">Sign in</button>
+      </form>`, status);
   }
 
   async loginFor(token: string | null): Promise<User | null> {
@@ -159,7 +222,9 @@ export class Auth {
         });
       case "POST /disconnect": return this.disconnect(request);
       case "POST /oauth/register": return this.register(request);
-      case "GET /oauth/authorize": return this.authorize(url);
+      case "GET /review":
+      case "POST /review": return this.reviewerSignIn(request);
+      case "GET /oauth/authorize": return this.authorize(request, url);
       case "GET /oauth/github/callback": return this.githubCallback(request, url);
       case "POST /oauth/approve": return this.approve(request);
       case "POST /oauth/token": return this.token(request);
@@ -203,7 +268,7 @@ export class Auth {
   }
 
   /** The client sends the user here. They are passed on to GitHub to prove who they are. */
-  private authorize(url: URL): Response {
+  private authorize(request: Request, url: URL): Response {
     const query = url.searchParams;
     const clientId = query.get("client_id") ?? "";
     const redirectUri = query.get("redirect_uri") ?? "";
@@ -216,11 +281,19 @@ export class Auth {
     if (!query.get("code_challenge") || query.get("code_challenge_method") !== "S256") return back("invalid_request");
 
     const nonce = crypto.randomUUID();
-    const pending = this.signer.sign("pending", {
+    const asked = {
       browser: digest(nonce),
       client: digest(clientId), name: client.name, redirect_uri: redirectUri,
       state: query.get("state"), challenge: query.get("code_challenge"),
-    }, 600);
+    };
+    // The reviewer has already proved who they are with the password, so they are asked straight away.
+    const signedIn = this.browserLogin(request);
+    if (this.reviewerPassword && signedIn && isReviewer(signedIn)) {
+      const consent = this.consentPage(asked, REVIEWER);
+      consent.headers.append("Set-Cookie", setCookie(MCP_COOKIE, nonce, 600));
+      return consent;
+    }
+    const pending = this.signer.sign("pending", asked, 600);
     const location = withQuery("https://github.com/login/oauth/authorize", {
       client_id: this.options.githubClientId,
       redirect_uri: `${this.options.publicUrl}/oauth/github/callback`,
@@ -250,11 +323,19 @@ export class Auth {
     }
 
     const { kind: _kind, exp: _exp, ...asked } = pending;
+    return this.consentPage(asked, user);
+  }
+
+  /** The page that asks. Nothing is issued until its button is pressed. */
+  private consentPage(asked: Record<string, any>, user: User): Response {
     const consent = this.signer.sign("consent", { ...asked, user, nonce: crypto.randomUUID() }, 300);
-    const host = new URL(pending.redirect_uri).host;
+    const host = new URL(asked.redirect_uri).host;
+    const reach = isReviewer(user)
+      ? `on the demo repository <strong>${escapeHtml(this.config.reviewerRepo ?? "")}</strong>`
+      : "on the public repositories you maintain";
     return page("Connect to monban?", `
       <p>Signed in as <strong>${escapeHtml(user.login)}</strong>.</p>
-      <p><strong>${escapeHtml(pending.name)}</strong> is asking to act as monban on the public repositories you maintain: to read pending issues and pull requests there and to post monban's comments, labels and assignments.</p>
+      <p><strong>${escapeHtml(asked.name)}</strong> is asking to act as monban ${reach}: to read pending issues and pull requests there and to post monban's comments, labels and assignments.</p>
       <p>After you approve, you will be sent to <strong>${escapeHtml(host)}</strong>. If you did not start this from that app just now, close this page.</p>
       <form method="post" action="/oauth/approve"><input type="hidden" name="consent" value="${escapeHtml(consent)}">
       <button style="font-size:1rem;padding:.5rem 1.25rem">Approve</button></form>`);

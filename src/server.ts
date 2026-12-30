@@ -144,6 +144,7 @@ if (import.meta.main) {
     publicUrl,
     githubClientId: required("MONBAN_GITHUB_CLIENT_ID"),
     githubClientSecret: required("MONBAN_GITHUB_CLIENT_SECRET"),
+    reviewerPassword: process.env.MONBAN_REVIEWER_PASSWORD,
   }, state);
   // Expire old entries even when no one is running a check.
   setInterval(() => {

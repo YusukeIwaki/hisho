@@ -40,3 +40,8 @@ oauth_redirect_hosts:
 # ChatGPT のプラグイン登録で、このホストの持ち主であることを示すための値です。
 # /.well-known/openai-apps-challenge でそのまま返します（秘密ではありません）。
 openai_apps_challenge: PDrqVkti3115c14Mz5AS6o-xqes95Uz1BChzi7XS8cY
+
+# アプリ審査の担当者が、GitHub アカウントなしで試すためのデモ用リポジトリです。
+# /review で MONBAN_REVIEWER_PASSWORD（Railway の環境変数）を使ってサインインした人は、ここだけに届きます。
+# 環境変数が未設定なら、この入口は存在しません。
+reviewer_repo: YusukeIwaki/monban-demo

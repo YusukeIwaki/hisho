@@ -27,6 +27,8 @@ export class Config {
   get oauthRedirectHosts(): string[] { return this.data.oauth_redirect_hosts ?? []; }
   /** The token OpenAI asks this host to serve, to show who runs it. Public by nature. */
   get openaiAppsChallenge(): string | null { return this.data.openai_apps_challenge ?? null; }
+  /** The one repository the reviewer sign-in reaches, as owner/name. Without it that sign-in is off. */
+  get reviewerRepo(): string | null { return this.data.reviewer_repo ?? null; }
   get verdictLabels(): string[] { return VERDICTS.map((name) => this.label(name)); }
 
   label(name: LabelName): string { return this.data.labels[name]; }

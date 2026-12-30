@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { User } from "./auth.ts";
+import { isReviewer, type User } from "./auth.ts";
 import type { State } from "./state.ts";
 import type { Signer } from "./signed.ts";
 import type { AuditEntry, AuditLog } from "./audit.ts";
@@ -97,6 +97,8 @@ export class Desk {
     try {
       const metadata = await github.get(`/repos/${repo}`);
       if (!publicRepo(metadata, repo)) return null;
+      // The reviewer is nobody on GitHub. They reach the demo repository and no other.
+      if (isReviewer(user)) return repo.toLowerCase() === this.config.reviewerRepo?.toLowerCase() ? metadata.id : null;
       const result = await github.get(`/repos/${repo}/collaborators/${encodeURIComponent(user.login)}/permission`);
       if (result.user?.id !== user.id || !["admin", "write"].includes(result.permission)) return null;
       return metadata.id;
@@ -106,9 +108,14 @@ export class Desk {
     }
   }
 
+  /** Who a ready item is handed to. The reviewer has no GitHub account, so there it is the demo repository's owner. */
+  private maintainerFor(user: User, repo: string): string {
+    return isReviewer(user) ? repo.split("/")[0]! : user.login;
+  }
+
   /** Open issues and pull requests that need a first-pass check now, on the repositories the user maintains. */
   async pending(user: User): Promise<string> {
-    const gate = new Gate(this.config, await this.app.botLogin());
+    const gate = new Gate(this.config, await this.app.botLogin(), isReviewer(user));
     const since = new Date(Date.now() - this.config.lookbackDays * 86_400_000).toISOString();
     const waiting: string[] = [];
 
@@ -148,7 +155,7 @@ export class Desk {
     const rules = await github.file(repo, RULES_FILE);
     if (await this.repositoryId(github, repo, user) !== repoId) throw new Refusal(NOT_YOURS);
     const ticket = this.signer.sign("ticket", { actor: user.id, snapshot: snapshot(item, repoId, rules), at }, TICKET_LIFETIME_MS / 1000);
-    return briefingFor(this.config, user.login, item, rules, dossier, ticket);
+    return briefingFor(this.config, this.maintainerFor(user, item.repo), item, rules, dossier, ticket);
   }
 
   /** Applies a verdict: labels, assignment and at most one comment, all under monban's name. */
@@ -179,7 +186,7 @@ export class Desk {
       throw new Refusal("Invalid ticket or the item changed. Call get_item again.");
     }
     if (await this.repositoryId(github, item.repo, user) !== repoId) throw new Refusal(NOT_YOURS);
-    const reply = new Reply(this.config, user.login);
+    const reply = new Reply(this.config, this.maintainerFor(user, item.repo));
     const plan = reply.plan(item, submission, decision.previous, new Date(ticket.at));
     let assignmentFailed = false;
     if (!this.config.dryRun) {
@@ -216,7 +223,7 @@ export class Desk {
     if (issue.state !== "open") throw new Refusal(`${repo}#${number} is closed.`);
 
     const botLogin = await this.app.botLogin();
-    return { github, repoId, botLogin, gate: new Gate(this.config, botLogin), item: await Item.fetch(github, repo, issue) };
+    return { github, repoId, botLogin, gate: new Gate(this.config, botLogin, isReviewer(user)), item: await Item.fetch(github, repo, issue) };
   }
 }
 
