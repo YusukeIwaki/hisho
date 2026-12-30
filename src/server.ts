@@ -32,13 +32,13 @@ function mcpServer(desk: Desk, user: User): McpServer {
   server.registerTool("list_pending", {
     title: "List what needs a first-pass check",
     description: "Lists the open issues and pull requests, across every public repository you maintain that monban is installed on, that need a first-pass check now.",
-    annotations: { title: "List what needs a first-pass check", readOnlyHint: true },
+    annotations: { title: "List what needs a first-pass check", readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, () => answer(() => desk.pending(user)));
 
   server.registerTool("list_recent", {
     title: "List what monban did recently",
     description: "Lists what monban did for you recently, newest first: the repository, the verdict and why, what it did on GitHub and what it wrote. Read from monban's audit log. For reporting only; it is not part of the check.",
-    annotations: { title: "List what monban did recently", readOnlyHint: true },
+    annotations: { title: "List what monban did recently", readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, () => answer(() => desk.recentText(user)));
 
   server.registerTool("get_item", {
@@ -48,7 +48,7 @@ function mcpServer(desk: Desk, user: User): McpServer {
       repo: z.string().describe("owner/name"),
       number: z.number().int().positive().describe("Issue or pull request number"),
     },
-    annotations: { title: "Read one issue or pull request", readOnlyHint: true },
+    annotations: { title: "Read one issue or pull request", readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, ({ repo, number }) => answer(() => desk.open(user, repo, number)));
 
   server.registerTool("submit_result", {
