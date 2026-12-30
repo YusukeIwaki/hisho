@@ -6,7 +6,7 @@
 
 # true の間は GitHub に何も書き込みません。
 # submit_result は「こうするつもり」という内容を返すだけになるので、Codex の実行結果で確認できます。
-dry_run: true
+dry_run: false
 
 # 見る価値ありと判断したときの知らせ方: assign / mention / both
 notify: assign
