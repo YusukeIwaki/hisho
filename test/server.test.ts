@@ -135,6 +135,14 @@ describe("the audit log in ClickHouse", () => {
   });
 });
 
+describe("the plugin", () => {
+  test("carries the same skills for Claude and for ChatGPT", () => {
+    const diff = Bun.spawnSync(["diff", "-r", "plugins/hisho/skills", "plugins/hisho-codex/skills"]);
+    expect(diff.stdout.toString()).toBe("");
+    expect(diff.exitCode).toBe(0);
+  });
+});
+
 describe("the public pages", () => {
   test.each(["/privacy", "/terms"])("%s is readable without signing in", async (path) => {
     const response = await setUp().send(path);

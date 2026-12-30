@@ -4,7 +4,7 @@
   "plugins": [
     {
       "name": "hisho",
-      "source": { "source": "local", "path": "./plugins/hisho" },
+      "source": { "source": "local", "path": "./plugins/hisho-codex" },
       "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
       "category": "Productivity"
     }
