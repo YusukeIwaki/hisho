@@ -46,7 +46,7 @@ function snapshot(item: Item, repoId: number, rules: string | null) {
   ])).digest("hex");
 }
 
-const NOT_YOURS = "Not found. hisho is not installed on that repository, you do not have write access to it, or the number does not exist there.";
+const NOT_YOURS = "Not found. monban is not installed on that repository, you do not have write access to it, or the number does not exist there.";
 
 /**
  * What the four MCP tools do. No AI in here: it finds work, describes it, and applies a verdict within fixed limits.
@@ -81,7 +81,7 @@ export class Desk {
   /** The same, as text for an agent. */
   async recentText(user: User): Promise<string> {
     const entries = await this.recent(user);
-    if (!entries.length) return "hisho has not done anything for you yet.";
+    if (!entries.length) return "monban has not done anything for you yet.";
     return entries.map((entry) => [
       `- ${entry.at.toISOString()} ${entry.repo} #${entry.number} (${entry.kind} by ${entry.author}): ${entry.verdict}${entry.dryRun ? " (dry run)" : ""}`,
       `  ${entry.title}`,
@@ -151,7 +151,7 @@ export class Desk {
     return briefingFor(this.config, user.login, item, rules, dossier, ticket);
   }
 
-  /** Applies a verdict: labels, assignment and at most one comment, all under hisho's name. */
+  /** Applies a verdict: labels, assignment and at most one comment, all under monban's name. */
   async submit(user: User, submission: Submission): Promise<string> {
     if (!VERDICTS.includes(submission.verdict)) throw new Refusal(`verdict must be one of ${VERDICTS.join(", ")}.`);
     const text = submission.verdict === "ready" ? submission.noteForMaintainer : submission.messageToAuthor;
@@ -209,7 +209,7 @@ export class Desk {
       if (error instanceof GitHubError && error.status === 404) throw new Refusal(NOT_YOURS);
       throw error;
     });
-    // The same answer as for a repository hisho is not on, so nobody learns where it is installed.
+    // The same answer as for a repository monban is not on, so nobody learns where it is installed.
     const repoId = await this.repositoryId(github, repo, user);
     if (!repoId) throw new Refusal(NOT_YOURS);
     const issue = await github.get(`/repos/${repo}/issues/${number}`);
@@ -232,7 +232,7 @@ function steps(plan: Plan): string[] {
 
 function describe(item: Item, plan: Plan, dryRun: boolean): string {
   const heading = dryRun
-    ? `Dry run: nothing was written. With dry_run off, hisho would have done this on ${item.ref}:`
+    ? `Dry run: nothing was written. With dry_run off, monban would have done this on ${item.ref}:`
     : `Done on ${item.ref}:`;
   const comment = plan.comment ? `\n\n${plan.comment.replace(MARKER_PATTERN, "").trim()}` : "";
   return `${heading} ${steps(plan).join("; ")}.${comment}`;

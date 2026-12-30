@@ -31,7 +31,7 @@ export class Config {
 
   label(name: LabelName): string { return this.data.labels[name]; }
 
-  /** The policy applied everywhere. A repository adds its own rules in a hisho-rules.md at its root. */
+  /** The policy applied everywhere. A repository adds its own rules in a monban-rules.md at its root. */
   get policy(): string {
     return readFileSync(join(this.root, "AI_POLICY.md"), "utf8");
   }

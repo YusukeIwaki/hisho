@@ -1,10 +1,10 @@
 import type { SQL } from "bun";
 import type { VerdictName } from "./config.ts";
 
-/** One thing hisho did, and for whom. Written when a verdict is applied; never changed afterwards. */
+/** One thing monban did, and for whom. Written when a verdict is applied; never changed afterwards. */
 export interface AuditEntry {
   at: Date;
-  /** The GitHub account hisho was acting for. */
+  /** The GitHub account monban was acting for. */
   actor: string;
   actorId: number;
   repoId: number;
@@ -19,14 +19,14 @@ export interface AuditEntry {
   reason: string;
   /** What was done on GitHub: "assigned x", "added label y", "posted a comment". */
   actions: string[];
-  /** The comment as posted, without hisho's footer. Empty when none was posted. */
+  /** The comment as posted, without monban's footer. Empty when none was posted. */
   comment: string;
   url: string;
   /** True when nothing was written to GitHub. */
   dryRun: boolean;
 }
 
-/** Where hisho writes down what it did, and reads it back for the person it did it for. */
+/** Where monban writes down what it did, and reads it back for the person it did it for. */
 export interface AuditLog {
   record(entry: AuditEntry): Promise<void>;
   /** The newest entries for one actor. Nobody is shown what was done for someone else. */
@@ -45,7 +45,7 @@ export class PostgresAuditLog implements AuditLog {
   constructor(private readonly db: SQL) {}
 
   static async prepare(sql: SQL) {
-    await sql`CREATE TABLE IF NOT EXISTS hisho_audit_log (
+    await sql`CREATE TABLE IF NOT EXISTS monban_audit_log (
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       at timestamptz NOT NULL,
       actor_id bigint NOT NULL,
@@ -63,12 +63,12 @@ export class PostgresAuditLog implements AuditLog {
       url text NOT NULL,
       dry_run boolean NOT NULL
     )`;
-    await sql`CREATE INDEX IF NOT EXISTS hisho_audit_recent ON hisho_audit_log(actor_id, at DESC, id DESC)`;
-    await sql`CREATE INDEX IF NOT EXISTS hisho_audit_expiry ON hisho_audit_log(at)`;
+    await sql`CREATE INDEX IF NOT EXISTS monban_audit_recent ON monban_audit_log(actor_id, at DESC, id DESC)`;
+    await sql`CREATE INDEX IF NOT EXISTS monban_audit_expiry ON monban_audit_log(at)`;
   }
 
   async record(entry: AuditEntry) {
-    await this.db`INSERT INTO hisho_audit_log
+    await this.db`INSERT INTO monban_audit_log
       (at, actor_id, actor, repo_id, repo, number, kind, title, author, verdict, reason, actions, comment, url, dry_run)
       VALUES (
         ${entry.at}, ${entry.actorId}, ${entry.actor}, ${entry.repoId}, ${entry.repo}, ${entry.number},
@@ -80,7 +80,7 @@ export class PostgresAuditLog implements AuditLog {
   async recent(actorId: number, limit = 50): Promise<AuditEntry[]> {
     const rows = await this.db<AuditRow[]>`SELECT at, actor_id, actor, repo_id, repo, number, kind, title, author,
         verdict, reason, actions, comment, url, dry_run
-      FROM hisho_audit_log
+      FROM monban_audit_log
       WHERE actor_id = ${actorId} AND at > now() - interval '720 hours'
       ORDER BY at DESC, id DESC LIMIT ${limit}`;
     return rows.map(row => ({
@@ -92,6 +92,6 @@ export class PostgresAuditLog implements AuditLog {
   }
 
   async purgeExpired() {
-    await this.db`DELETE FROM hisho_audit_log WHERE at <= now() - interval '720 hours'`;
+    await this.db`DELETE FROM monban_audit_log WHERE at <= now() - interval '720 hours'`;
   }
 }

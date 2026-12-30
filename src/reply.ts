@@ -27,7 +27,7 @@ export function defuse(text: string): string {
 
 /** Turns a verdict into labels, an assignment and at most one comment. */
 export class Reply {
-  /** `maintainer` is the person hisho is working for on this item: the one a ready item is handed to. */
+  /** `maintainer` is the person monban is working for on this item: the one a ready item is handed to. */
   constructor(private readonly config: Config, private readonly maintainer: string) {}
 
   plan(item: Item, verdict: Verdict, previous: Marker | null, checkedAt: Date): Plan {
@@ -82,7 +82,7 @@ export class Reply {
       : defuse(verdict.messageToAuthor);
 
     // Kept to one line: the comment should read like a short note, but never like the maintainer wrote it.
-    const footer = [`hisho, an AI assistant doing the first check here, not the maintainer · [policy](${config.policyUrl})`];
+    const footer = [`monban, an AI assistant doing the first check here, not the maintainer · [policy](${config.policyUrl})`];
     if (marker.verdict !== "ready" && last) footer.push("· last comment from me, replies are still read");
     return [body, "---", `<sub>${footer.join(" ")}</sub>`, marker.toString()].join("\n\n");
   }

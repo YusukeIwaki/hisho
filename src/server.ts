@@ -20,25 +20,25 @@ async function answer(work: () => Promise<string>): Promise<ToolResult> {
   } catch (error) {
     if (!(error instanceof Refusal || error instanceof GitHubError)) throw error;
     const notInstalled = error instanceof GitHubError && [403, 404].includes(error.status);
-    const text = notInstalled ? "Not found. hisho is not installed on that repository, you do not have write access to it, or the number does not exist there." : error instanceof GitHubError ? "GitHub request failed. Try again later." : error.message;
+    const text = notInstalled ? "Not found. monban is not installed on that repository, you do not have write access to it, or the number does not exist there." : error instanceof GitHubError ? "GitHub request failed. Try again later." : error.message;
     return { content: [{ type: "text", text }], isError: true };
   }
 }
 
 /** The tools, bound to the GitHub user who signed in: they reach only what that user maintains. */
 function mcpServer(desk: Desk, user: User): McpServer {
-  const server = new McpServer({ name: "hisho", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
+  const server = new McpServer({ name: "monban", version: "1.0.0" }, { instructions: SERVER_INSTRUCTIONS });
 
   server.registerTool("list_pending", {
     title: "List what needs a first-pass check",
-    description: "Lists the open issues and pull requests, across every public repository you maintain that hisho is installed on, that need a first-pass check now.",
+    description: "Lists the open issues and pull requests, across every public repository you maintain that monban is installed on, that need a first-pass check now.",
     annotations: { title: "List what needs a first-pass check", readOnlyHint: true },
   }, () => answer(() => desk.pending(user)));
 
   server.registerTool("list_recent", {
-    title: "List what hisho did recently",
-    description: "Lists what hisho did for you recently, newest first: the repository, the verdict and why, what it did on GitHub and what it wrote. Read from hisho's audit log. For reporting only; it is not part of the check.",
-    annotations: { title: "List what hisho did recently", readOnlyHint: true },
+    title: "List what monban did recently",
+    description: "Lists what monban did for you recently, newest first: the repository, the verdict and why, what it did on GitHub and what it wrote. Read from monban's audit log. For reporting only; it is not part of the check.",
+    annotations: { title: "List what monban did recently", readOnlyHint: true },
   }, () => answer(() => desk.recentText(user)));
 
   server.registerTool("get_item", {
@@ -53,7 +53,7 @@ function mcpServer(desk: Desk, user: User): McpServer {
 
   server.registerTool("submit_result", {
     title: "Submit the result of a check",
-    description: "Records your verdict on one issue or pull request. hisho then posts the comment, sets the labels and, for `ready`, assigns you.",
+    description: "Records your verdict on one issue or pull request. monban then posts the comment, sets the labels and, for `ready`, assigns you.",
     // It writes to GitHub, and only adds: a comment, labels, an assignee. Not safe to repeat blindly.
     annotations: { title: "Submit the result of a check", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: {
@@ -106,7 +106,7 @@ export function createHandler(auth: Auth, desk: Desk, challenge: string | null =
 
 const VERDICT_WORDS: Record<string, string> = { ready: "Ready", needs_author: "Asked the author", out_of_policy: "Outside policy" };
 
-/** What hisho did for the person looking. Titles, reasons and comments quote strangers, so everything is escaped. */
+/** What monban did for the person looking. Titles, reasons and comments quote strangers, so everything is escaped. */
 function tasksPage(viewer: string, entries: AuditEntry[], connections: string): Response {
   const cell = "padding:.6rem .75rem .6rem 0";
   const rows = entries.map((entry) => `
@@ -122,8 +122,8 @@ function tasksPage(viewer: string, entries: AuditEntry[], connections: string): 
         ${entry.comment ? `<blockquote style="margin:.4rem 0 0;padding-left:.75rem;border-left:3px solid #ddd;font-size:.9rem">${escapeHtml(entry.comment)}</blockquote>` : ""}
       </td>
     </tr>`).join("");
-  const who = `<p>What hisho did on behalf of <strong>${escapeHtml(viewer)}</strong>, newest first. Times are UTC.</p>${connections}`;
-  return page("What hisho did recently", entries.length
+  const who = `<p>What monban did on behalf of <strong>${escapeHtml(viewer)}</strong>, newest first. Times are UTC.</p>${connections}`;
+  return page("What monban did recently", entries.length
     ? `${who}<table style="border-collapse:collapse;width:100%">${rows}</table>`
     : `${who}<p>Nothing yet.</p>`, 200, "60rem");
 }
@@ -136,14 +136,14 @@ function required(name: string): string {
 
 if (import.meta.main) {
   const config = Config.load();
-  const publicUrl = required("HISHO_PUBLIC_URL").replace(/\/+$/, "");
-  const app = new App(required("HISHO_APP_ID"), required("HISHO_PRIVATE_KEY").replace(/\\n/g, "\n"));
-  const signer = new Signer(required("HISHO_SIGNING_SECRET"));
+  const publicUrl = required("MONBAN_PUBLIC_URL").replace(/\/+$/, "");
+  const app = new App(required("MONBAN_APP_ID"), required("MONBAN_PRIVATE_KEY").replace(/\\n/g, "\n"));
+  const signer = new Signer(required("MONBAN_SIGNING_SECRET"));
   const state = await PostgresState.open(required("DATABASE_URL"));
   const auth = new Auth(config, signer, {
     publicUrl,
-    githubClientId: required("HISHO_GITHUB_CLIENT_ID"),
-    githubClientSecret: required("HISHO_GITHUB_CLIENT_SECRET"),
+    githubClientId: required("MONBAN_GITHUB_CLIENT_ID"),
+    githubClientSecret: required("MONBAN_GITHUB_CLIENT_SECRET"),
   }, state);
   // Expire old entries even when no one is running a check.
   setInterval(() => {
@@ -159,5 +159,5 @@ if (import.meta.main) {
       return new Response("Internal error", { status: 500 });
     }),
   });
-  console.log(`hisho is listening on port ${server.port} as ${publicUrl}${config.dryRun ? " (dry run: nothing will be written to GitHub)" : ""}`);
+  console.log(`monban is listening on port ${server.port} as ${publicUrl}${config.dryRun ? " (dry run: nothing will be written to GitHub)" : ""}`);
 }

@@ -11,7 +11,7 @@ import { Signer } from "../src/signed.ts";
 import type { AuditLog } from "../src/audit.ts";
 import { BOT, issue, maintainerComment } from "./helpers.ts";
 
-const BASE = "https://hisho.test";
+const BASE = "https://monban.test";
 const REDIRECT = "https://chatgpt.com/connector/callback";
 const VERIFIER = "a-code-verifier-that-is-long-enough-to-be-valid-1234567890";
 const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
@@ -147,7 +147,7 @@ describe("connecting", () => {
 
 describe("the plugin", () => {
   test("carries the same skills for Claude and for ChatGPT", () => {
-    const diff = Bun.spawnSync(["diff", "-r", "plugins/hisho/skills", "plugins/hisho-codex/skills"]);
+    const diff = Bun.spawnSync(["diff", "-r", "plugins/monban/skills", "plugins/monban-codex/skills"]);
     expect(diff.stdout.toString()).toBe("");
     expect(diff.exitCode).toBe(0);
   });
@@ -161,7 +161,7 @@ describe("the public pages", () => {
   });
 });
 
-describe("what hisho did recently", () => {
+describe("what monban did recently", () => {
   const cookies = (response: Response) => response.headers.getSetCookie().map((line) => line.split(";")[0]).join("; ");
   const ask = { repo: "o/r", number: 1, verdict: "needs_author", reason: "No account of their own use.", message_to_author: "How did you run into this?", note_for_maintainer: "" };
 
@@ -171,7 +171,7 @@ describe("what hisho did recently", () => {
     return site.send(`/oauth/github/callback?${new URLSearchParams({ code: "from-github", state })}`, { headers: { cookie: cookies(toGitHub) } });
   }
 
-  /** Has hisho apply one verdict for whoever is signed in, then opens the tasks page as them. */
+  /** Has monban apply one verdict for whoever is signed in, then opens the tasks page as them. */
   async function tasksAfterOneVerdict(site: Site) {
     const { access_token: token } = await connect(site);
     await callTool(site, token, "submit_result", { ...ask, ticket: await getTicket(site, token) });
@@ -216,7 +216,7 @@ describe("what hisho did recently", () => {
     expect(entry).toMatchObject({
       actor: "YusukeIwaki", repo: "o/r", number: 1, kind: "issue", author: "someone", verdict: "needs_author",
       reason: "No account of their own use.", comment: "How did you run into this?", dryRun: false,
-      actions: ['added label "hisho: waiting for author"', "posted a comment"],
+      actions: ['added label "monban: waiting for author"', "posted a comment"],
     });
   });
 
@@ -235,10 +235,10 @@ describe("what hisho did recently", () => {
     expect(text).toContain("Asked the author");
     expect(text).toContain("No account of their own use.");
     expect(text).toContain("How did you run into this?");
-    expect(text).not.toContain("hisho:v1");
+    expect(text).not.toContain("monban:v1");
   });
 
-  test("nobody is shown what hisho did for someone else", async () => {
+  test("nobody is shown what monban did for someone else", async () => {
     const audit = new MemoryAuditLog();
     await tasksAfterOneVerdict(setUp({ dryRun: false, audit }));
     const other = setUp({ signedInAs: "someone-else", audit });
@@ -265,7 +265,7 @@ describe("what hisho did recently", () => {
   test("an MCP token is not a browser session", async () => {
     const site = setUp();
     const { access_token: token } = await connect(site);
-    expect((await site.send("/tasks", { headers: { cookie: `hisho_session=${token}` } })).status).toBe(302);
+    expect((await site.send("/tasks", { headers: { cookie: `monban_session=${token}` } })).status).toBe(302);
   });
 
   test("list_recent tells an agent the same", async () => {
@@ -286,7 +286,7 @@ describe("keeping everyone else out", () => {
     expect(await callTool(site, token, "get_item", { repo: "o/r", number: 1 })).toStartWith("Not found.");
   });
 
-  test("someone without write access cannot have hisho write there", async () => {
+  test("someone without write access cannot have monban write there", async () => {
     const site = setUp({ dryRun: false, signedInAs: "someone-else", permission: "read" });
     const { access_token: token } = await connect(site);
     const answer = await callTool(site, token, "submit_result", { repo: "o/r", number: 1, ticket: new Date().toISOString(), verdict: "ready", reason: "r", message_to_author: "", note_for_maintainer: "Looks real." });
@@ -373,7 +373,7 @@ describe("the tools", () => {
     expect(briefing).toContain("<description>\nIt crashes\n</description>");
   });
 
-  test("get_item adds the rules from the repository's hisho-rules.md", async () => {
+  test("get_item adds the rules from the repository's monban-rules.md", async () => {
     const site = setUp({ rules: "Only bug fixes are taken." });
     const { access_token: token } = await connect(site);
     expect(await callTool(site, token, "get_item", { repo: "o/r", number: 1 })).toContain("Only bug fixes are taken.");
@@ -546,9 +546,9 @@ describe("grant lifecycle", () => {
   });
 });
 
-test.skipIf(!process.env.HISHO_TEST_DATABASE_URL)("OAuth grants work across server instances backed by PostgreSQL", async () => {
+test.skipIf(!process.env.MONBAN_TEST_DATABASE_URL)("OAuth grants work across server instances backed by PostgreSQL", async () => {
   const { PostgresState } = await import("../src/state.ts");
-  const url = process.env.HISHO_TEST_DATABASE_URL!;
+  const url = process.env.MONBAN_TEST_DATABASE_URL!;
   const first = await PostgresState.open(url);
   const second = await PostgresState.open(url);
   const id = Date.now();
@@ -566,10 +566,10 @@ test.skipIf(!process.env.HISHO_TEST_DATABASE_URL)("OAuth grants work across serv
   }
 });
 
-test.skipIf(!process.env.HISHO_TEST_DATABASE_URL)("a verdict reaches list_recent on another PostgreSQL-backed server", async () => {
+test.skipIf(!process.env.MONBAN_TEST_DATABASE_URL)("a verdict reaches list_recent on another PostgreSQL-backed server", async () => {
   const { PostgresState } = await import("../src/state.ts");
   const { SQL } = await import("bun");
-  const url = process.env.HISHO_TEST_DATABASE_URL!;
+  const url = process.env.MONBAN_TEST_DATABASE_URL!;
   const db = new SQL(url);
   const writer = await PostgresState.open(url);
   const reader = await PostgresState.open(url);
@@ -588,8 +588,8 @@ test.skipIf(!process.env.HISHO_TEST_DATABASE_URL)("a verdict reaches list_recent
     peer.github.repository.private = true;
     expect(await callTool(peer, token, "list_recent")).not.toContain("Which version?");
   } finally {
-    await db`DELETE FROM hisho_audit_log WHERE actor_id = ${id}`;
-    await db`DELETE FROM hisho_grants WHERE actor = ${id}`;
+    await db`DELETE FROM monban_audit_log WHERE actor_id = ${id}`;
+    await db`DELETE FROM monban_grants WHERE actor = ${id}`;
     await Promise.all([db.close(), writer.close(), reader.close()]);
   }
 });

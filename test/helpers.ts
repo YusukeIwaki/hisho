@@ -3,7 +3,7 @@ import { Item } from "../src/item.ts";
 import { Marker } from "../src/marker.ts";
 import type { VerdictName } from "../src/config.ts";
 
-export const BOT = "hishoapp[bot]";
+export const BOT = "monbanapp[bot]";
 export const config = Config.load();
 
 export function issue(overrides: Record<string, unknown> = {}) {
@@ -32,7 +32,7 @@ export function marker(verdict: VerdictName, of: Item, authorComments = 1, at = 
   return new Marker(verdict, authorComments, of.headSha, of.bodyDigest, new Date(at));
 }
 
-/** A comment by hisho that carries the given marker. */
-export function hishoComment(carried: Marker) {
+/** A comment by monban that carries the given marker. */
+export function monbanComment(carried: Marker) {
   return comment(BOT, `Please tell me more.\n\n${carried}`, "2026-12-05T00:00:01Z", "Bot", 99);
 }

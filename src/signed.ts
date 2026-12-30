@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * Values that hisho hands out and later accepts back: client registrations,
+ * Values that monban hands out and later accepts back: client registrations,
  * authorization codes and tokens. They are signed, not stored, so the server
  * needs no database and survives restarts.
  */

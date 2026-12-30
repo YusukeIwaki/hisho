@@ -41,7 +41,7 @@ export class Dossier {
     ];
     if (previous) {
       lines.push(
-        `hisho checked this before and its verdict was \`${previous.verdict}\`. ` +
+        `monban checked this before and its verdict was \`${previous.verdict}\`. ` +
           `It has written ${previous.authorComments} comment(s) to the author so far; the limit is ${this.config.maxAuthorComments}. ` +
           "Those comments are in the conversation below.",
       );
@@ -113,7 +113,7 @@ export class Dossier {
 
   private conversation(item: Item): string {
     const speaker = (user: any) => {
-      if (user?.login === this.botLogin) return "hisho (your earlier comment)";
+      if (user?.login === this.botLogin) return "monban (your earlier comment)";
       if (user?.type === "Bot") return `${user.login} (another bot)`;
       return `${user?.login} (${user?.login === item.author ? "the author" : "someone else"})`;
     };

@@ -8,7 +8,7 @@ export class GitHubError extends Error {
 
 type Params = Record<string, string | number>;
 
-/** A small GitHub REST client: only what hisho needs. */
+/** A small GitHub REST client: only what monban needs. */
 export class GitHub {
   constructor(private readonly token: string) {}
 
@@ -51,7 +51,7 @@ export class GitHub {
         Authorization: `Bearer ${this.token}`,
         Accept: accept,
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "hisho",
+        "User-Agent": "monban",
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -88,7 +88,7 @@ export class App {
 
   private asApp(): GitHub { return new GitHub(appJwt(this.appId, this.privateKeyPem)); }
 
-  /** The name the app's comments appear under, e.g. `hishoapp[bot]`. */
+  /** The name the app's comments appear under, e.g. `monbanapp[bot]`. */
   async botLogin(): Promise<string> {
     this.login ??= `${(await this.asApp().get("/app")).slug}[bot]`;
     return this.login;

@@ -20,9 +20,9 @@ export interface AuthOptions {
 }
 
 const SESSION_LIFETIME = 7 * 86_400;
-const SESSION_COOKIE = "hisho_session";
-const MCP_COOKIE = "hisho_connect";
-const LOGIN_COOKIE = "hisho_login";
+const SESSION_COOKIE = "monban_session";
+const MCP_COOKIE = "monban_connect";
+const LOGIN_COOKIE = "monban_login";
 const ACCESS_LIFETIME = 3600;
 const REFRESH_LIFETIME = 30 * 86_400;
 const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
@@ -144,7 +144,7 @@ export class Auth {
     switch (route) {
       case "GET /.well-known/oauth-protected-resource":
       case "GET /.well-known/oauth-protected-resource/mcp":
-        return json({ resource: this.resourceUrl, authorization_servers: [base], bearer_methods_supported: ["header"], resource_name: "hisho" });
+        return json({ resource: this.resourceUrl, authorization_servers: [base], bearer_methods_supported: ["header"], resource_name: "monban" });
       case "GET /.well-known/oauth-authorization-server":
       case "GET /.well-known/oauth-authorization-server/mcp":
         return json({
@@ -209,7 +209,7 @@ export class Auth {
     const redirectUri = query.get("redirect_uri") ?? "";
     const client = this.signer.verify<{ redirect_uris: string[]; name: string }>("client", clientId);
     // Nothing is sent to a redirect URI until it is known to belong to the client.
-    if (!client || !client.redirect_uris.includes(redirectUri)) return page("Unknown client", "<p>This client is not registered with hisho, or the address it wants to return to is not the one it registered.</p>", 400);
+    if (!client || !client.redirect_uris.includes(redirectUri)) return page("Unknown client", "<p>This client is not registered with monban, or the address it wants to return to is not the one it registered.</p>", 400);
 
     const back = (error: string) => Response.redirect(withQuery(redirectUri, { error, state: query.get("state") }), 302);
     if (query.get("response_type") !== "code") return back("unsupported_response_type");
@@ -252,9 +252,9 @@ export class Auth {
     const { kind: _kind, exp: _exp, ...asked } = pending;
     const consent = this.signer.sign("consent", { ...asked, user, nonce: crypto.randomUUID() }, 300);
     const host = new URL(pending.redirect_uri).host;
-    return page("Connect to hisho?", `
+    return page("Connect to monban?", `
       <p>Signed in as <strong>${escapeHtml(user.login)}</strong>.</p>
-      <p><strong>${escapeHtml(pending.name)}</strong> is asking to act as hisho on the public repositories you maintain: to read pending issues and pull requests there and to post hisho's comments, labels and assignments.</p>
+      <p><strong>${escapeHtml(pending.name)}</strong> is asking to act as monban on the public repositories you maintain: to read pending issues and pull requests there and to post monban's comments, labels and assignments.</p>
       <p>After you approve, you will be sent to <strong>${escapeHtml(host)}</strong>. If you did not start this from that app just now, close this page.</p>
       <form method="post" action="/oauth/approve"><input type="hidden" name="consent" value="${escapeHtml(consent)}">
       <button style="font-size:1rem;padding:.5rem 1.25rem">Approve</button></form>`);
@@ -322,7 +322,7 @@ export class Auth {
     const { access_token: token, error } = await exchange.json() as { access_token?: string; error?: string };
     if (!token) throw new Error(`no token from GitHub (${error ?? exchange.status})`);
 
-    const user = await fetch("https://api.github.com/user", { headers: { Authorization: `Bearer ${token}`, "User-Agent": "hisho" } });
+    const user = await fetch("https://api.github.com/user", { headers: { Authorization: `Bearer ${token}`, "User-Agent": "monban" } });
     if (!user.ok) throw new Error(`GitHub /user answered ${user.status}`);
     const { id, login } = await user.json() as User;
     return { id, login };

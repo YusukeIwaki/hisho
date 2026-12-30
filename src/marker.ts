@@ -1,9 +1,10 @@
 import type { VerdictName } from "./config.ts";
 
-export const MARKER_PATTERN = /<!-- hisho:v1 (\{.*?\}) -->/gs;
+/** Comments written while the app was still called hisho carry the old name, and are still read. */
+export const MARKER_PATTERN = /<!-- (?:monban|hisho):v1 (\{.*?\}) -->/gs;
 
 /**
- * hisho keeps no database. What it decided about an issue or pull request is
+ * monban keeps no database. What it decided about an issue or pull request is
  * written as a hidden HTML comment at the end of its own comment there.
  */
 export class Marker {
@@ -18,7 +19,7 @@ export class Marker {
   ) {}
 
   /**
-   * The newest marker among the comments that hisho itself wrote.
+   * The newest marker among the comments that monban itself wrote.
    * Markers in anyone else's comment are ignored, so they cannot be forged.
    */
   static latest(comments: any[], botLogin: string): Marker | null {
@@ -41,7 +42,7 @@ export class Marker {
 
   toString(): string {
     const data = { verdict: this.verdict, author_comments: this.authorComments, head: this.headSha, body: this.bodyDigest, at: this.at.toISOString() };
-    return `<!-- hisho:v1 ${JSON.stringify(data)} -->`;
+    return `<!-- monban:v1 ${JSON.stringify(data)} -->`;
   }
 
   /** The body of an existing comment with this marker in place of its old one. */

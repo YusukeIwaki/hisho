@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "hisho": {
+    "monban": {
       "type": "http",
       "url": "https://yusukeiwaki-hisho.up.railway.app/mcp"
     }

@@ -4,7 +4,7 @@ import type { AuditEntry } from "../src/audit.ts";
 import { SQL } from "bun";
 
 // Never fall back to the application's DATABASE_URL.
-const url = process.env.HISHO_TEST_DATABASE_URL;
+const url = process.env.MONBAN_TEST_DATABASE_URL;
 const postgresTest = test.skipIf(!url);
 
 postgresTest("independent PostgreSQL clients share single-use keys and revocation", async () => {
@@ -91,7 +91,7 @@ postgresTest("audit history survives reconnect, isolates users and orders ties c
       await reader.close();
     }
   } finally {
-    await db`DELETE FROM hisho_audit_log WHERE actor_id IN (${actor}, ${actor + 1})`;
+    await db`DELETE FROM monban_audit_log WHERE actor_id IN (${actor}, ${actor + 1})`;
     await db.close();
   }
 });
@@ -104,7 +104,7 @@ postgresTest("expired audit entries are hidden before cleanup and deleted on sta
     const recent = verdict(actor, new Date(actor - 29 * 86_400_000));
     await state.audit.record(recent);
     await state.audit.record(verdict(actor, new Date(actor - 31 * 86_400_000)));
-    const stored = async () => (await db`SELECT id FROM hisho_audit_log WHERE actor_id = ${actor}`).length;
+    const stored = async () => (await db`SELECT id FROM monban_audit_log WHERE actor_id = ${actor}`).length;
     expect(await stored()).toBe(2);
     expect(await state.audit.recent(actor)).toEqual([recent]);
     const next = await PostgresState.open(url!);
@@ -112,7 +112,7 @@ postgresTest("expired audit entries are hidden before cleanup and deleted on sta
     expect(await stored()).toBe(1);
     expect(await state.audit.recent(actor)).toEqual([recent]);
   } finally {
-    await db`DELETE FROM hisho_audit_log WHERE actor_id = ${actor}`;
+    await db`DELETE FROM monban_audit_log WHERE actor_id = ${actor}`;
     await db.close();
     await state.close();
   }

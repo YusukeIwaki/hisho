@@ -1,7 +1,7 @@
 # AI policy for issues and pull requests
 
-This policy applies to every repository where the [HishoApp](https://github.com/apps/hishoapp) GitHub App is installed.
-A repository may add its own rules on top of it, in a `hisho-rules.md` file at its root.
+This policy applies to every repository where the [MonbanApp](https://github.com/apps/monbanapp) GitHub App is installed.
+A repository may add its own rules on top of it, in a `monban-rules.md` file at its root.
 
 ## The idea
 
@@ -58,7 +58,7 @@ If you are that person, you already meet this policy.
 
 ## How it is applied
 
-Hisho is an automated assistant, itself an AI, that reads new issues and pull requests before the maintainer does.
+Monban is an automated assistant, itself an AI, that reads new issues and pull requests before the maintainer does.
 
 - If a submission meets this policy, it hands the submission to the maintainer.
 - If something is missing, it asks you for it, once or twice, and reads your answer.

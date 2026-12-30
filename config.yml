@@ -1,5 +1,5 @@
-# hisho の設定。ここと AI_POLICY.md を書き換えて main に push すると、再デプロイ後から挙動が変わります。
-# リポジトリごとの決まりは、そのリポジトリ直下の hisho-rules.md に書きます。
+# monban の設定。ここと AI_POLICY.md を書き換えて main に push すると、再デプロイ後から挙動が変わります。
+# リポジトリごとの決まりは、そのリポジトリ直下の monban-rules.md に書きます。
 
 # 対象は App がインストールされ、接続した本人に書き込み権限がある公開リポジトリです。
 
@@ -10,7 +10,7 @@ dry_run: false
 # 見る価値ありと判断したときの知らせ方: assign / mention / both
 notify: assign
 
-# hisho が投稿者に向けて書くコメントの上限（1つの Issue/PR あたり）。超えたら黙ります。
+# monban が投稿者に向けて書くコメントの上限（1つの Issue/PR あたり）。超えたら黙ります。
 max_author_comments: 2
 
 # 直近この日数のうちに動きのあった open な Issue/PR だけを見ます。
@@ -23,12 +23,12 @@ max_items_per_run: 10
 trusted_authors: []
 
 labels:
-  ready: "hisho: ready"
-  needs_author: "hisho: waiting for author"
-  out_of_policy: "hisho: outside policy"
-  skip: "hisho: skip"   # 手で付けると hisho はその Issue/PR を無視します
+  ready: "monban: ready"
+  needs_author: "monban: waiting for author"
+  out_of_policy: "monban: outside policy"
+  skip: "monban: skip"   # 手で付けると monban はその Issue/PR を無視します
 
-policy_url: https://github.com/YusukeIwaki/hisho/blob/main/AI_POLICY.md
+policy_url: https://github.com/YusukeIwaki/monban/blob/main/AI_POLICY.md
 
 # MCP クライアントとして接続を許すリダイレクト先のホスト。ここにないホストからの接続登録は拒否します。
 # 拒否したホスト名はサーバーのログに出るので、クライアント側のホストが違っていたらここに足してください。
