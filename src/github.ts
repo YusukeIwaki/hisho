@@ -17,6 +17,16 @@ export class GitHub {
     return this.request("GET", query ? `${path}?${query}` : path, undefined, accept);
   }
 
+  /** A file from the default branch of a repository, or null when it is not there. */
+  async file(repo: string, path: string): Promise<string | null> {
+    try {
+      return await this.request("GET", `/repos/${repo}/contents/${path}`, undefined, "application/vnd.github.raw", true);
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
   post(path: string, body: unknown = {}): Promise<any> { return this.request("POST", path, body); }
   patch(path: string, body: unknown = {}): Promise<any> { return this.request("PATCH", path, body); }
   delete(path: string): Promise<any> { return this.request("DELETE", path); }
@@ -33,7 +43,7 @@ export class GitHub {
     return all;
   }
 
-  private async request(method: string, path: string, body?: unknown, accept = "application/vnd.github+json"): Promise<any> {
+  private async request(method: string, path: string, body?: unknown, accept = "application/vnd.github+json", raw = false): Promise<any> {
     const response = await fetch(`https://api.github.com${path}`, {
       method,
       headers: {
@@ -47,7 +57,7 @@ export class GitHub {
     });
     const text = await response.text();
     if (!response.ok) throw new GitHubError(response.status, text.slice(0, 300));
-    if (!(response.headers.get("content-type") ?? "").includes("json")) return text;
+    if (raw || !(response.headers.get("content-type") ?? "").includes("json")) return text;
     return text ? JSON.parse(text) : null;
   }
 }

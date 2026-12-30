@@ -1,4 +1,5 @@
-# hisho の設定。ここと AI_POLICY.md / policies/*.md を書き換えて main に push すると、再デプロイ後から挙動が変わります。
+# hisho の設定。ここと AI_POLICY.md を書き換えて main に push すると、再デプロイ後から挙動が変わります。
+# リポジトリごとの決まりは、そのリポジトリ直下の hisho-rules.md に書きます。
 
 # 最終的に判断する人。MCP に接続できるのもこの GitHub アカウントだけです。
 # hisho はこの人の発言・レビュー・アサインがある Issue/PR には一切触れません。

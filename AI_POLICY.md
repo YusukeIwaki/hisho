@@ -1,7 +1,7 @@
 # AI policy for issues and pull requests
 
 This policy applies to every repository where the `yusukeiwaki-hisho` app is installed.
-A repository may add its own notes on top of it; see [`policies/`](policies/).
+A repository may add its own rules on top of it, in a `hisho-rules.md` file at its root.
 
 ## The idea
 

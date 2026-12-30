@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const VERDICTS = ["ready", "needs_author", "out_of_policy"] as const;
@@ -34,10 +34,8 @@ export class Config {
     return (login ?? "").toLowerCase() === this.maintainer.toLowerCase();
   }
 
-  /** The policy applied to a repository: the general one plus the repository's own notes, if any. */
-  policyFor(repo: string): string {
-    const general = readFileSync(join(this.root, "AI_POLICY.md"), "utf8");
-    const notes = join(this.root, "policies", `${repo.split("/").pop()}.md`);
-    return existsSync(notes) ? `${general}\n\n${readFileSync(notes, "utf8")}` : general;
+  /** The policy applied everywhere. A repository adds its own rules in a hisho-rules.md at its root. */
+  get policy(): string {
+    return readFileSync(join(this.root, "AI_POLICY.md"), "utf8");
   }
 }

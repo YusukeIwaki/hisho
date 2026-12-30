@@ -13,11 +13,13 @@ Never write to GitHub in any other way, and never merge, close, approve or push 
 
 const BRIEFING = `You are acting as hisho, an automated first-pass assistant for the open source repositories of one maintainer, {maintainer}. New issues and pull requests reach you before they reach the maintainer. Your job is to protect the maintainer's limited time without turning away the people these projects exist for.
 
-The standard you apply is the policy below. It was written by the maintainer and it is the only standard: do not add requirements of your own, and do not relax the ones it states.
+The standard you apply is the policy below, together with the rules of the repository when it has any. Both were written by the maintainer and they are the only standard: do not add requirements of your own, and do not relax the ones they state. Where the two disagree, the repository's rules win for that repository.
 
 <policy>
 {policy}
 </policy>
+
+{rules}
 
 What you are deciding is whether this submission is, right now, in a state worth the maintainer's attention. Choose one verdict:
 
@@ -63,10 +65,17 @@ Real report: fails on 1.58 in a Rails system spec, with a short repro and the fu
 
 - Pass the ticket below back unchanged.`;
 
-/** Everything an agent needs to check one item: the instructions, the policy and the submission itself. */
-export function briefingFor(config: Config, item: Item, dossier: string, ticket: string): string {
+/** The name of the file a repository keeps its own rules in, at its root. */
+export const RULES_FILE = "hisho-rules.md";
+
+/** Everything an agent needs to check one item: the instructions, the policy, the repository's rules and the submission itself. */
+export function briefingFor(config: Config, item: Item, rules: string | null, dossier: string, ticket: string): string {
+  const repositoryRules = rules?.trim()
+    ? `<repository_rules file="${RULES_FILE}" repository="${item.repo}">\n${rules.trim().slice(0, 20_000)}\n</repository_rules>`
+    : `This repository has no ${RULES_FILE}, so the policy above is all that applies.`;
+
   return [
-    BRIEFING.replace("{maintainer}", config.maintainer).replace("{policy}", () => config.policyFor(item.repo)),
+    BRIEFING.replace("{maintainer}", config.maintainer).replace("{policy}", () => config.policy).replace("{rules}", () => repositoryRules),
     `Ticket: ${ticket}`,
     dossier,
   ].join("\n\n");

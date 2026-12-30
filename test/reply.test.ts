@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Marker, MARKER_PATTERN } from "../src/marker.ts";
+import { briefingFor } from "../src/briefing.ts";
 import { defuse, Reply, type Verdict } from "../src/reply.ts";
 import { BOT, comment, config, hishoComment, issue, item, marker } from "./helpers.ts";
 
@@ -66,14 +67,17 @@ describe("text written by the agent", () => {
   test("cannot carry hidden markup", () => expect(text).not.toContain("<!--"));
 });
 
-describe("the policy", () => {
-  test("a repository with notes gets them on top of the general policy", () => {
-    expect(config.policyFor("YusukeIwaki/playwright-ruby-client")).toContain("faithful port of the upstream");
+describe("the briefing", () => {
+  test("carries the general policy", () => {
+    expect(briefingFor(config, item(), null, "", "t")).toContain("A human answers");
   });
 
-  test("a repository without notes gets the general policy alone", () => {
-    const policy = config.policyFor("YusukeIwaki/other");
-    expect(policy).toContain("A human answers");
-    expect(policy).not.toContain("faithful port of the upstream");
+  test("adds the rules a repository keeps in hisho-rules.md", () => {
+    const briefing = briefingFor(config, item(), "Only bug fixes are taken.", "", "t");
+    expect(briefing).toContain("<repository_rules file=\"hisho-rules.md\" repository=\"o/r\">\nOnly bug fixes are taken.");
+  });
+
+  test("says so when a repository has no rules of its own", () => {
+    expect(briefingFor(config, item(), null, "", "t")).toContain("This repository has no hisho-rules.md");
   });
 });

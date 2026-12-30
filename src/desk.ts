@@ -1,4 +1,4 @@
-import { briefingFor } from "./briefing.ts";
+import { briefingFor, RULES_FILE } from "./briefing.ts";
 import { VERDICTS, type Config, type VerdictName } from "./config.ts";
 import { Dossier } from "./dossier.ts";
 import { Gate } from "./gate.ts";
@@ -68,7 +68,9 @@ export class Desk {
     if (!decision.check) throw new Refusal(`${item.ref} does not need a check: ${decision.reason}.`);
 
     const dossier = await new Dossier(github, this.config, botLogin).build(item, decision.previous);
-    return briefingFor(this.config, item, dossier, ticket);
+    // Read from the default branch, so a pull request cannot rewrite the rules it is judged by.
+    const rules = await github.file(repo, RULES_FILE);
+    return briefingFor(this.config, item, rules, dossier, ticket);
   }
 
   /** Applies a verdict: labels, assignment and at most one comment, all under hisho's name. */

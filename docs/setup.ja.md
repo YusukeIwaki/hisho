@@ -34,7 +34,7 @@ hisho は Railway で動く小さな MCP サーバーです。GitHub App の鍵�
 
 ### 3. 対象リポジトリに App をインストールする
 
-App の設定画面の「Install App」から、`capybara-playwright-driver` と `playwright-ruby-client` を選びます。
+App の設定画面の「Install App」から、hisho に見てほしいリポジトリを選びます（たとえば `capybara-playwright-driver` と `playwright-ruby-client`）。インストールしたリポジトリすべてが対象になり、あとから足したり外したりしても hisho 側の設定は要りません。
 対象を増やすときも減らすときも、ここで選び直すだけです。
 
 ### 4. Railway に環境変数を設定する
@@ -70,7 +70,7 @@ Codex 側で MCP サーバー（コネクタ）として `https://<ドメイン>
 
 1. タスクを一度実行する。
 2. 実行結果に、各 Issue/PR への判定と、投稿するつもりのコメント全文が出るので読む。
-3. 判定が意図と違えば `AI_POLICY.md` や `policies/*.md` を直して push し、再デプロイ後にもう一度実行する。
+3. 判定が意図と違えば `AI_POLICY.md`（全体）か、対象リポジトリ直下の `hisho-rules.md`（そのリポジトリだけ）を直して push し、もう一度実行する。
 4. 納得できたら `dry_run: false` にして push する。
 
 本番にした最初の回は、直近7日（`lookback_days`）に動きのあった open な Issue/PR すべてが対象になります。
@@ -81,7 +81,7 @@ Codex 側で MCP サーバー（コネクタ）として `https://<ドメイン>
 - 通知されなかったものは、ラベル `hisho: waiting for author` / `hisho: outside policy` で一覧できます。hisho は close しないので、閉じるかどうかはあなたが決めます。
 - あなたがコメント・レビューするか、自分をアサインした Issue/PR には、hisho は以後いっさい関与しません。
 - hisho に触らせたくない Issue/PR には、ラベル `hisho: skip` を付けます。
-- 判断基準を変えたいときは `AI_POLICY.md` か `policies/<リポジトリ名>.md` を書き換えて push します。コードの変更は要りません。
+- 判断基準を変えたいときは、全体に効くものは `AI_POLICY.md` を、あるリポジトリだけのものはそのリポジトリ直下の `hisho-rules.md`（デフォルトブランチ）を書き換えて push します。`hisho-rules.md` は毎回読みに行くので、再デプロイは要りません。コードの変更は要りません。
 
 ## 知っておくとよいこと
 

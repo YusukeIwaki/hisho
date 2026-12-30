@@ -15,7 +15,7 @@ const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 const settings = Bun.YAML.parse(readFileSync("config.yml", "utf8")) as Record<string, unknown>;
 
 /** A stand-in for GitHub holding one open issue. It records everything written to it. */
-function fakeGitHub(comments: any[] = []) {
+function fakeGitHub(comments: any[] = [], rules: string | null = null) {
   const written: { method: string; path: string; body?: any }[] = [];
   const read = async (path: string) => {
     if (path.endsWith("/comments")) return comments;
@@ -25,12 +25,12 @@ function fakeGitHub(comments: any[] = []) {
     return issue();
   };
   const write = (method: string) => async (path: string, body?: any) => { written.push({ method, path, body }); };
-  return { written, get: read, list: read, post: write("POST"), patch: write("PATCH"), delete: write("DELETE") };
+  return { written, file: async () => rules, get: read, list: read, post: write("POST"), patch: write("PATCH"), delete: write("DELETE") };
 }
 
-function setUp(options: { dryRun?: boolean; signedInAs?: string; comments?: any[] } = {}) {
+function setUp(options: { dryRun?: boolean; signedInAs?: string; comments?: any[]; rules?: string } = {}) {
   const config = new Config({ ...settings, dry_run: options.dryRun ?? true });
-  const github = fakeGitHub(options.comments);
+  const github = fakeGitHub(options.comments, options.rules ?? null);
   const installations = {
     botLogin: async () => BOT,
     repositories: async () => [{ repo: "o/r", github }],
@@ -194,6 +194,12 @@ describe("the tools", () => {
     const briefing = await callTool(site, token, "get_item", { repo: "o/r", number: 1 });
     expect(briefing).toContain("A human answers");
     expect(briefing).toContain("<description>\nIt crashes\n</description>");
+  });
+
+  test("get_item adds the rules from the repository's hisho-rules.md", async () => {
+    const site = setUp({ rules: "Only bug fixes are taken." });
+    const { access_token: token } = await connect(site);
+    expect(await callTool(site, token, "get_item", { repo: "o/r", number: 1 })).toContain("Only bug fixes are taken.");
   });
 
   test("in a dry run submit_result shows the comment and writes nothing", async () => {

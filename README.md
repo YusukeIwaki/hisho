@@ -34,7 +34,7 @@ The reading and judging is done by the maintainer's own AI agent, which connects
 | To change | Edit |
 | --- | --- |
 | What is expected of contributors everywhere | [`AI_POLICY.md`](AI_POLICY.md) |
-| What one repository adds to that | `policies/<repository name>.md` |
+| What one repository adds to that | `hisho-rules.md` at the root of that repository, on its default branch |
 | Who is notified and how, limits, labels, dry run | [`config.yml`](config.yml) |
 | Which repositories are covered | Install or uninstall the app on them |
 
