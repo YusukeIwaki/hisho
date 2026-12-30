@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "monban",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "First-pass check of new issues and pull requests against an AI policy, so an open source maintainer only reads the ones worth a person's time.",
   "author": {
     "name": "Yusuke Iwaki",
@@ -56,19 +56,19 @@
             {
               "description": "Read one pending item with the policy that applies to it",
               "prompt": "Use Monban to show me the first item waiting for a check and what the policy says about it. Do not submit a verdict.",
-              "tools_triggered": "list_pending, get_item",
+              "tools_triggered": "list_pending, get_item, get_repository_rules_for_item",
               "expected_behavior": "Fetch the first pending item and summarise the submission and the policy that applies, without calling submit_result."
             },
             {
               "description": "Check one item and apply the verdict",
               "prompt": "Use Monban to run the first-pass check on the first pending item.",
-              "tools_triggered": "list_pending, get_item, submit_result",
+              "tools_triggered": "list_pending, get_item, get_repository_rules_for_item, submit_result",
               "expected_behavior": "After the host's confirmation, submit one verdict for that item. Monban labels it and posts one short comment under its own name, or assigns the maintainer when the verdict is ready, and the result is reported back."
             },
             {
               "description": "Check everything that is pending",
               "prompt": "Run Monban's first-pass check on everything that is pending and tell me each verdict.",
-              "tools_triggered": "list_pending, get_item, submit_result",
+              "tools_triggered": "list_pending, get_item, get_repository_rules_for_item, submit_result",
               "expected_behavior": "Work through each listed item once, submit one verdict per item after confirmation, and finish with a list of items, verdicts and one line of reasoning each."
             },
             {

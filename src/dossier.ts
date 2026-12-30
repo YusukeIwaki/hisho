@@ -4,7 +4,8 @@ import type { Item } from "./item.ts";
 import { MARKER_PATTERN, type Marker } from "./marker.ts";
 
 const DIFF_LIMIT = 200_000;
-const CLOSING_REFERENCE = /\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s+#(\d+)/gi;
+/** How a description points at another issue of the same repository: `#12`, or its address. */
+const REFERENCE = /(?:^|[^\w/])#(\d+)\b|github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/(\d+)/gi;
 
 const section = (name: string, text: string) => `<${name}>\n${text}\n</${name}>`;
 
@@ -76,7 +77,11 @@ export class Dossier {
   }
 
   private async linkedIssues(item: Item): Promise<string[]> {
-    const numbers = [...new Set([...item.body.matchAll(CLOSING_REFERENCE)].map((match) => Number(match[1])))].slice(0, 5);
+    // Whatever the description points at, not only what it says it closes: the issue a change grew out of is often just mentioned.
+    const mentioned = [...item.body.matchAll(REFERENCE)]
+      .filter((match) => match[1] || match[2]!.toLowerCase() === item.repo.toLowerCase())
+      .map((match) => Number(match[1] ?? match[3]));
+    const numbers = [...new Set(mentioned)].filter((number) => number !== item.number).slice(0, 5);
     const sections: string[] = [];
     for (const number of numbers) {
       try {
@@ -87,10 +92,10 @@ export class Dossier {
           .filter((comment) => comment.user?.type !== "Bot")
           .slice(0, 30)
           .map((comment) => `[${comment.user?.login}, ${comment.author_association}, ${comment.created_at}]\n${(comment.body ?? "").slice(0, 2000)}`);
-        sections.push(section("linked_issue", [
-          `#${number} "${linked.title}" opened by ${linked.user?.login} on ${linked.created_at}`,
+        sections.push(section("referenced_issue", [
+          `${linked.pull_request ? "Pull request" : "Issue"} #${number} "${linked.title}" opened by ${linked.user?.login} on ${linked.created_at}, now ${linked.state}`,
           (linked.body ?? "").slice(0, 8000),
-          ...(talk.length ? ["Comments on that issue:", ...talk] : []),
+          ...(talk.length ? ["Comments on it:", ...talk] : []),
         ].join("\n\n")));
       } catch (error) {
         if (!(error instanceof GitHubError)) throw error;
@@ -108,12 +113,12 @@ export class Dossier {
     const text: string = await this.github.get(`/repos/${item.repo}/pulls/${item.number}`, {}, "application/vnd.github.diff");
     if (text.length <= DIFF_LIMIT) return text;
 
-    return `${text.slice(0, DIFF_LIMIT)}\n\n[The diff is ${text.length} characters long and only the first ${DIFF_LIMIT} are shown. Say so in the note to the maintainer.]`;
+    return `${text.slice(0, DIFF_LIMIT)}\n\n[The diff is ${text.length} characters long and only the first ${DIFF_LIMIT} are shown.]`;
   }
 
   private conversation(item: Item): string {
     const speaker = (user: any) => {
-      if (user?.login === this.botLogin) return "monban (your earlier comment)";
+      if (user?.login === this.botLogin) return "monban (an earlier first-pass check)";
       if (user?.type === "Bot") return `${user.login} (another bot)`;
       return `${user?.login} (${user?.login === item.author ? "the author" : "someone else"})`;
     };

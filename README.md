@@ -21,11 +21,12 @@ This repository is a small [MCP](https://modelcontextprotocol.io) server. It hol
 | Tool | What it does |
 | --- | --- |
 | `list_pending` | Lists the issues and pull requests that need a first-pass check now. |
-| `get_item` | Returns the policy, the submission and counted facts about its author. |
+| `get_item` | Returns one submission as data: its text, the conversation, the diff, the issues it refers to and counted facts about its author. |
+| `get_repository_rules_for_item` | Returns the standard for that submission: the general policy and the repository's `monban-rules.md`. |
 | `submit_result` | Takes a verdict and a short text, then labels, assigns and comments as monban. |
 | `list_recent` | Lists what monban did for you recently, from its audit log. |
 
-The reading and judging is done by the maintainer's own AI agent, which connects on a schedule. The server contains no AI. It decides by fixed rules what needs a check, and it enforces the limits whatever the agent sends: the disclosure footer, at most two comments to an author, no mentions, nothing once the maintainer has stepped in.
+The reading and judging is done by the maintainer's own AI agent, which connects on a schedule. The server contains no AI. It does not tell the agent how to judge either: that is written in the plugin's `check` skill, and the server only supplies the material and the maintainer's rules. It decides by fixed rules what needs a check, and it enforces the limits whatever the agent sends: the disclosure footer, at most two comments to an author, no mentions, nothing once the maintainer has stepped in.
 
 - Anyone can sign in with GitHub, and each client has to be approved by the person signing in. What they reach is decided per repository: only public, unarchived repositories the app is installed on and they can write to. A ready item is assigned to whoever ran the check.
 - Scheduling happens in the connected AI tool. What monban decided is kept as a hidden marker in its own comment, so it looks again only when the author replies, pushes or edits. PostgreSQL stores the audit log and tracks revocable connections, single-use codes and duplicate submissions. The check never reads the audit log.

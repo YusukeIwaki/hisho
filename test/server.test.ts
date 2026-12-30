@@ -128,7 +128,7 @@ describe("connecting", () => {
     const site = setUp();
     const { access_token: token } = await connect(site);
     const tools = (await mcp(site, token, "tools/list")).tools.map((tool: any) => tool.name);
-    expect(tools).toEqual(["list_pending", "list_recent", "get_item", "submit_result"]);
+    expect(tools).toEqual(["list_pending", "list_recent", "get_item", "get_repository_rules_for_item", "submit_result"]);
   });
 
   test("the client gets its own state back with the code", async () => {
@@ -142,11 +142,17 @@ describe("connecting", () => {
     const site = setUp();
     const { clientId, refresh_token: refreshToken } = await connect(site);
     const renewed = await (await site.send("/oauth/token", site.form({ grant_type: "refresh_token", client_id: clientId, refresh_token: refreshToken }))).json() as { access_token: string };
-    expect((await mcp(site, renewed.access_token, "tools/list")).tools).toHaveLength(4);
+    expect((await mcp(site, renewed.access_token, "tools/list")).tools).toHaveLength(5);
   });
 });
 
 describe("the plugin", () => {
+  test("the prompt for an unattended run says how to judge, word for word as the skill does", () => {
+    const read = (name: string) => readFileSync(`plugins/monban/skills/check/${name}`, "utf8");
+    const judging = read("judging.md").split("\n").slice(1).join("\n").trim();
+    expect(read("schedule-prompt.md")).toContain(judging);
+  });
+
   test("carries the same skills for Claude and for ChatGPT", () => {
     const diff = Bun.spawnSync(["diff", "-r", "plugins/monban/skills", "plugins/monban-codex/skills"]);
     expect(diff.stdout.toString()).toBe("");
@@ -188,7 +194,7 @@ describe("what monban did recently", () => {
     const disconnect = (s: Site, cookie: string) => s.send("/disconnect", { ...s.form({ ticket }), headers: { cookie } });
     const other = setUp({ state, id: 42 });
     expect((await disconnect(other, cookies(await browserSignIn(other)))).status).toBe(403);
-    expect((await mcp(site, token, "tools/list")).tools).toHaveLength(4);
+    expect((await mcp(site, token, "tools/list")).tools).toHaveLength(5);
     expect((await disconnect(site, cookies(back))).status).toBe(303);
     expect((await site.send("/mcp", { headers: { Authorization: `Bearer ${token}` } })).status).toBe(401);
   });
@@ -366,18 +372,45 @@ describe("the tools", () => {
     expect(await callTool(site, token, "list_pending")).toBe("Nothing needs a first-pass check.");
   });
 
-  test("get_item returns the policy together with the submission", async () => {
-    const site = setUp();
-    const { access_token: token } = await connect(site);
-    const briefing = await callTool(site, token, "get_item", { repo: "o/r", number: 1 });
-    expect(briefing).toContain("A human answers");
-    expect(briefing).toContain("<description>\nIt crashes\n</description>");
-  });
-
-  test("get_item adds the rules from the repository's monban-rules.md", async () => {
+  test("get_item returns the submission and no word on how to judge it", async () => {
     const site = setUp({ rules: "Only bug fixes are taken." });
     const { access_token: token } = await connect(site);
-    expect(await callTool(site, token, "get_item", { repo: "o/r", number: 1 })).toContain("Only bug fixes are taken.");
+    const material = await callTool(site, token, "get_item", { repo: "o/r", number: 1 });
+    expect(material).toStartWith("Ticket: ");
+    expect(material).toContain("<description>\nIt crashes\n</description>");
+    expect(material).not.toContain("A human answers");
+    expect(material).not.toContain("Only bug fixes are taken.");
+    expect(material).not.toMatch(/You are|verdict|submit_result/);
+  });
+
+  test("get_item brings along the issue a description points at, closing it or not", async () => {
+    const site = setUp();
+    site.github.current.body = "Grew out of #7, see also https://github.com/o/r/issues/8 and https://github.com/other/repo/issues/9.";
+    const { access_token: token } = await connect(site);
+    const material = await callTool(site, token, "get_item", { repo: "o/r", number: 1 });
+    expect(material).toContain('<referenced_issue>\nIssue #7 "Crash"');
+    expect(material).toContain('<referenced_issue>\nIssue #8 "Crash"');
+    expect(material).not.toContain("#9");
+  });
+
+  test("get_repository_rules_for_item returns the general policy", async () => {
+    const site = setUp();
+    const { access_token: token } = await connect(site);
+    const rules = await callTool(site, token, "get_repository_rules_for_item", { repo: "o/r", number: 1 });
+    expect(rules).toContain("A human answers");
+    expect(rules).toContain("o/r has no monban-rules.md");
+  });
+
+  test("get_repository_rules_for_item adds the repository's monban-rules.md", async () => {
+    const site = setUp({ rules: "Only bug fixes are taken." });
+    const { access_token: token } = await connect(site);
+    expect(await callTool(site, token, "get_repository_rules_for_item", { repo: "o/r", number: 1 })).toContain('<repository_rules file="monban-rules.md" repository="o/r">\nOnly bug fixes are taken.');
+  });
+
+  test("the rules of a repository are shown only to someone who can write to it", async () => {
+    const site = setUp({ permission: "read", rules: "Only bug fixes are taken." });
+    const { access_token: token } = await connect(site);
+    expect(await callTool(site, token, "get_repository_rules_for_item", { repo: "o/r", number: 1 })).toStartWith("Not found.");
   });
 
   test("in a dry run submit_result shows the comment and writes nothing", async () => {
@@ -543,7 +576,7 @@ describe("grant lifecycle", () => {
     const status = async (token: string) => (await site.send("/mcp", { headers: { Authorization: `Bearer ${token}` } })).status;
     expect(await status(next.access_token)).toBe(401);
     expect(await status(first.access_token)).toBe(401);
-    expect((await mcp(site, other.access_token, "tools/list")).tools).toHaveLength(4);
+    expect((await mcp(site, other.access_token, "tools/list")).tools).toHaveLength(5);
   });
 });
 
@@ -557,7 +590,7 @@ test.skipIf(!process.env.MONBAN_TEST_DATABASE_URL)("OAuth grants work across ser
     const issuer = setUp({ state: first, id });
     const peer = setUp({ state: second, id });
     const { access_token, refresh_token, clientId } = await connect(issuer);
-    expect((await mcp(peer, access_token, "tools/list")).tools).toHaveLength(4);
+    expect((await mcp(peer, access_token, "tools/list")).tools).toHaveLength(5);
     const form = issuer.form({ grant_type: "refresh_token", client_id: clientId, refresh_token });
     expect((await peer.send("/oauth/token", form)).status).toBe(200);
     expect((await issuer.send("/oauth/token", form)).status).toBe(400);

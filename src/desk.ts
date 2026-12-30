@@ -3,7 +3,7 @@ import { isReviewer, type User } from "./auth.ts";
 import type { State } from "./state.ts";
 import type { Signer } from "./signed.ts";
 import type { AuditEntry, AuditLog } from "./audit.ts";
-import { briefingFor, RULES_FILE } from "./briefing.ts";
+import { rulesFor, RULES_FILE } from "./briefing.ts";
 import { VERDICTS, type Config, type VerdictName } from "./config.ts";
 import { Dossier } from "./dossier.ts";
 import { Gate } from "./gate.ts";
@@ -143,7 +143,7 @@ export class Desk {
     ].join("\n");
   }
 
-  /** Instructions, policy and everything known about one item. */
+  /** Everything known about one item, and the ticket a verdict on it has to carry. */
   async open(user: User, repo: string, number: number): Promise<string> {
     const { github, item, gate, botLogin, repoId } = await this.load(user, repo, number);
     const at = Date.now();
@@ -155,7 +155,16 @@ export class Desk {
     const rules = await github.file(repo, RULES_FILE);
     if (await this.repositoryId(github, repo, user) !== repoId) throw new Refusal(NOT_YOURS);
     const ticket = this.signer.sign("ticket", { actor: user.id, snapshot: snapshot(item, repoId, rules), at }, TICKET_LIFETIME_MS / 1000);
-    return briefingFor(this.config, this.maintainerFor(user, item.repo), item, rules, dossier, ticket);
+    return `Ticket: ${ticket}\n\n${dossier}`;
+  }
+
+  /** The policy and the repository's own rules, for one item the user could check. */
+  async rules(user: User, repo: string, number: number): Promise<string> {
+    const { github, item, repoId } = await this.load(user, repo, number);
+    // Read from the default branch, so a pull request cannot rewrite the rules it is judged by.
+    const rules = await github.file(item.repo, RULES_FILE);
+    if (await this.repositoryId(github, item.repo, user) !== repoId) throw new Refusal(NOT_YOURS);
+    return rulesFor(this.config, item.repo, rules);
   }
 
   /** Applies a verdict: labels, assignment and at most one comment, all under monban's name. */

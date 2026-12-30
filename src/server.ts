@@ -43,13 +43,23 @@ function mcpServer(desk: Desk, user: User): McpServer {
 
   server.registerTool("get_item", {
     title: "Read one issue or pull request",
-    description: "Returns the instructions for the check, the policy to apply, and everything known about one issue or pull request: description, diff, conversation and facts about its author.",
+    description: "Returns one issue or pull request as data: its description, the conversation on it, a pull request's changed files and diff, the issues it refers to with their conversation, and counted facts about its author. Also returns the ticket submit_result needs. The standard to judge it by comes from get_repository_rules_for_item.",
     inputSchema: {
       repo: z.string().describe("owner/name"),
       number: z.number().int().positive().describe("Issue or pull request number"),
     },
     annotations: { title: "Read one issue or pull request", readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, ({ repo, number }) => answer(() => desk.open(user, repo, number)));
+
+  server.registerTool("get_repository_rules_for_item", {
+    title: "Read the rules that apply to one item",
+    description: "Returns the standard the maintainer set for one issue or pull request: the general policy, and the monban-rules.md of its repository when it has one.",
+    inputSchema: {
+      repo: z.string().describe("owner/name"),
+      number: z.number().int().positive().describe("Issue or pull request number"),
+    },
+    annotations: { title: "Read the rules that apply to one item", readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  }, ({ repo, number }) => answer(() => desk.rules(user, repo, number)));
 
   server.registerTool("submit_result", {
     title: "Submit the result of a check",

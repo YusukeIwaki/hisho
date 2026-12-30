@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Marker, MARKER_PATTERN } from "../src/marker.ts";
-import { briefingFor } from "../src/briefing.ts";
+import { rulesFor } from "../src/briefing.ts";
 import { defuse, Reply, type Verdict } from "../src/reply.ts";
 import { BOT, comment, config, monbanComment, issue, item, marker } from "./helpers.ts";
 
@@ -67,21 +67,16 @@ describe("text written by the agent", () => {
   test("cannot carry hidden markup", () => expect(text).not.toContain("<!--"));
 });
 
-describe("the briefing", () => {
-  test("names the maintainer and the repository it is working for", () => {
-    expect(briefingFor(config, "a-maintainer", item(), null, "", "t")).toContain("working for a-maintainer, a maintainer of o/r");
+describe("the rules for an item", () => {
+  test("carry the general policy", () => {
+    expect(rulesFor(config, "o/r", null)).toContain("A human answers");
   });
 
-  test("carries the general policy", () => {
-    expect(briefingFor(config, "a-maintainer", item(), null, "", "t")).toContain("A human answers");
+  test("add what a repository keeps in monban-rules.md", () => {
+    expect(rulesFor(config, "o/r", "Only bug fixes are taken.")).toContain("<repository_rules file=\"monban-rules.md\" repository=\"o/r\">\nOnly bug fixes are taken.");
   });
 
-  test("adds the rules a repository keeps in monban-rules.md", () => {
-    const briefing = briefingFor(config, "a-maintainer", item(), "Only bug fixes are taken.", "", "t");
-    expect(briefing).toContain("<repository_rules file=\"monban-rules.md\" repository=\"o/r\">\nOnly bug fixes are taken.");
-  });
-
-  test("says so when a repository has no rules of its own", () => {
-    expect(briefingFor(config, "a-maintainer", item(), null, "", "t")).toContain("This repository has no monban-rules.md");
+  test("say so when a repository has no rules of its own", () => {
+    expect(rulesFor(config, "o/r", null)).toContain("o/r has no monban-rules.md");
   });
 });
