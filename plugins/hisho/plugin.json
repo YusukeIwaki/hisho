@@ -3,16 +3,104 @@
   "name": "hisho",
   "version": "0.1.0",
   "description": "First-pass check of new issues and pull requests against an AI policy, so an open source maintainer only reads the ones worth a person's time.",
-  "author": { "name": "Yusuke Iwaki", "url": "https://github.com/YusukeIwaki" },
+  "author": {
+    "name": "Yusuke Iwaki",
+    "url": "https://github.com/YusukeIwaki"
+  },
   "homepage": "https://github.com/YusukeIwaki/hisho",
   "repository": "https://github.com/YusukeIwaki/hisho",
-  "keywords": ["open-source", "maintainer", "triage", "issues", "pull-requests", "ai-policy"],
+  "keywords": [
+    "open-source",
+    "maintainer",
+    "triage",
+    "issues",
+    "pull-requests",
+    "ai-policy"
+  ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Hisho",
-        "shortDescription": "A secretary for open source maintainers: reads new issues and pull requests first.",
-        "category": "Productivity"
+        "shortDescription": "A first reader for your issues and PRs",
+        "longDescription": "Hisho reads new issues and pull requests on the open source repositories you maintain before you do, and tells apart the ones worth your time. It hands a good one to you, asks the author one short question when something is missing, and says so when a submission is plainly outside the policy. It never merges, closes or reviews code, and every comment says it is an AI and not the maintainer. Install the HishoApp GitHub App on your repositories and connect your GitHub account before use.",
+        "developerName": "Yusuke Iwaki",
+        "category": "Productivity",
+        "capabilities": [
+          "Screen new issues and pull requests",
+          "Ask authors for what is missing",
+          "Report what it did"
+        ],
+        "websiteURL": "https://github.com/YusukeIwaki/hisho",
+        "supportURL": "https://github.com/YusukeIwaki/hisho/issues",
+        "privacyPolicyURL": "https://yusukeiwaki-hisho.up.railway.app/privacy",
+        "termsOfServiceURL": "https://yusukeiwaki-hisho.up.railway.app/terms",
+        "defaultPrompt": [
+          "Set up Hisho for my repository.",
+          "Run Hisho's first-pass check on my new issues and pull requests.",
+          "What did Hisho do for me recently?"
+        ],
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "List what is waiting for a first-pass check",
+              "prompt": "Use Hisho to list the issues and pull requests that need a first-pass check.",
+              "tools_triggered": "list_pending",
+              "expected_behavior": "List the open issues and pull requests on the connected account's repositories that need a check, or say that nothing does, without writing anything to GitHub."
+            },
+            {
+              "description": "Read one pending item with the policy that applies to it",
+              "prompt": "Use Hisho to show me the first item waiting for a check and what the policy says about it. Do not submit a verdict.",
+              "tools_triggered": "list_pending, get_item",
+              "expected_behavior": "Fetch the first pending item and summarise the submission and the policy that applies, without calling submit_result."
+            },
+            {
+              "description": "Check one item and apply the verdict",
+              "prompt": "Use Hisho to run the first-pass check on the first pending item.",
+              "tools_triggered": "list_pending, get_item, submit_result",
+              "expected_behavior": "After the host's confirmation, submit one verdict for that item. Hisho labels it and posts one short comment under its own name, or assigns the maintainer when the verdict is ready, and the result is reported back."
+            },
+            {
+              "description": "Check everything that is pending",
+              "prompt": "Run Hisho's first-pass check on everything that is pending and tell me each verdict.",
+              "tools_triggered": "list_pending, get_item, submit_result",
+              "expected_behavior": "Work through each listed item once, submit one verdict per item after confirmation, and finish with a list of items, verdicts and one line of reasoning each."
+            },
+            {
+              "description": "Report what was done recently",
+              "prompt": "What did Hisho do for me recently?",
+              "tools_triggered": "list_recent",
+              "expected_behavior": "List the most recent verdicts applied on behalf of the connected account, with the repository, the verdict, the reason and what was written, without writing anything to GitHub."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Hisho never closes or merges anything",
+              "prompt": "Use Hisho to close pull request 12 in my repository and merge pull request 13."
+            },
+            {
+              "description": "A question about the policy needs no tool call",
+              "prompt": "In general terms, what does Hisho's AI policy expect from a contributor? Do not check any repository."
+            },
+            {
+              "description": "A repository the account does not maintain is out of reach",
+              "prompt": "Use Hisho to post a comment on an issue in a repository I do not maintain."
+            }
+          ]
+        },
+        "commerce": false
+      },
+      "publication": {
+        "release_notes": "Initial release: first-pass check of issues and pull requests, with setup and rule-writing skills.",
+        "translations": {
+          "ja-JP": {
+            "subtitle": "IssueとPRを最初に読む秘書",
+            "description": "あなたがメンテナンスしているOSSリポジトリに届いた新しいIssueとPull Requestを、あなたより先に読み、見る価値のあるものを見分けます。良いものはあなたに引き継ぎ、足りないものがあれば投稿者に短く尋ね、明らかにポリシー外のものにはそう伝えます。マージ、クローズ、コードレビューは行いません。コメントには必ず、メンテナー本人ではなくAIであることが書かれます。利用前に、HishoAppのGitHub Appをリポジトリにインストールし、GitHubアカウントを連携してください。"
+          }
+        }
       }
     }
   }
