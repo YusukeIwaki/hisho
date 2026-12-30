@@ -30,33 +30,35 @@ function mcpServer(desk: Desk, user: string): McpServer {
 
   server.registerTool("list_pending", {
     title: "List what needs a first-pass check",
-    description: "Lists the open issues and pull requests, across every repository you maintain that hisho is installed on, that need a first-pass check now. Call this first.",
-    annotations: { readOnlyHint: true },
+    description: "Lists the open issues and pull requests, across every repository you maintain that hisho is installed on, that need a first-pass check now.",
+    annotations: { title: "List what needs a first-pass check", readOnlyHint: true },
   }, () => answer(() => desk.pending(user)));
 
   server.registerTool("list_recent", {
     title: "List what hisho did recently",
     description: "Lists what hisho did for you recently, newest first: the repository, the verdict and why, what it did on GitHub and what it wrote. Read from hisho's audit log. For reporting only; it is not part of the check.",
-    annotations: { readOnlyHint: true },
+    annotations: { title: "List what hisho did recently", readOnlyHint: true },
   }, () => answer(() => desk.recentText(user)));
 
   server.registerTool("get_item", {
     title: "Read one issue or pull request",
     description: "Returns the instructions for the check, the policy to apply, and everything known about one issue or pull request: description, diff, conversation and facts about its author.",
     inputSchema: {
-      repo: z.string().describe("owner/name, as listed by list_pending"),
+      repo: z.string().describe("owner/name"),
       number: z.number().int().positive().describe("Issue or pull request number"),
     },
-    annotations: { readOnlyHint: true },
+    annotations: { title: "Read one issue or pull request", readOnlyHint: true },
   }, ({ repo, number }) => answer(() => desk.open(user, repo, number)));
 
   server.registerTool("submit_result", {
     title: "Submit the result of a check",
-    description: "Records your verdict on one issue or pull request. hisho then posts the comment, sets the labels and, for `ready`, assigns you. Call it once per item, after get_item.",
+    description: "Records your verdict on one issue or pull request. hisho then posts the comment, sets the labels and, for `ready`, assigns you.",
+    // It writes to GitHub, and only adds: a comment, labels, an assignee. Not safe to repeat blindly.
+    annotations: { title: "Submit the result of a check", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     inputSchema: {
       repo: z.string().describe("owner/name"),
       number: z.number().int().positive(),
-      ticket: z.string().describe("The ticket from get_item, unchanged"),
+      ticket: z.string().describe("The ticket that came with the item, unchanged"),
       verdict: z.enum(VERDICTS),
       reason: z.string().describe("One or two sentences for the log: why this verdict"),
       message_to_author: z.string().describe("Posted to the author for needs_author and out_of_policy. Empty for ready."),
